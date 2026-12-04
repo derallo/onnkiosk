@@ -954,4 +954,27 @@ class NernalParserTest {
         assertEquals("UCYO_jab_esuFRV4b17AJtAw", channels[1].channelId)
         assertEquals("3Blue1Brown", channels[1].displayTitle)
     }
+
+    @Test
+    fun youtubeOAuthFlowIsIsolatedFromMainScopesAndIncrementalGrants() {
+        org.junit.Assert.assertFalse(
+            GoogleAuthManager.OAUTH_SCOPES.any { it.contains("youtube") },
+        )
+        assertEquals(
+            listOf("https://www.googleapis.com/auth/youtube.readonly"),
+            GoogleAuthManager.YOUTUBE_OAUTH_SCOPES,
+        )
+        val ytAuthUrl = GoogleAuthManager.buildAuthorizationUrl(
+            clientId = "test-client",
+            redirectUri = "http://localhost:3000/auth/callback",
+            codeChallenge = "challenge",
+            state = "state123",
+            scopes = GoogleAuthManager.YOUTUBE_OAUTH_SCOPES,
+            includeGrantedScopes = false,
+        )
+        assertTrue(ytAuthUrl.contains("youtube.readonly"))
+        org.junit.Assert.assertFalse(ytAuthUrl.contains("include_granted_scopes"))
+        org.junit.Assert.assertFalse(ytAuthUrl.contains("photospicker"))
+        org.junit.Assert.assertFalse(ytAuthUrl.contains("drive.file"))
+    }
 }

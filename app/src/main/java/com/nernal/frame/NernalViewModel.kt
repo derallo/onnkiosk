@@ -251,6 +251,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
     private var youtubePool: List<YouTubeVideoItem> = emptyList()
     private var youtubePoolFetchedAtMs: Long = 0L
     private var watchedYouTubeIds: MutableList<String> = mutableListOf()
+    private var activeAuthIsYouTubeOnly: Boolean = false
     private var pendingUndoDeleteItem: ReminderItem? = null
     private var consecutivePhotoFailures = 0
 
@@ -861,61 +862,133 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
 
     fun refreshYouTubeSubscriptions() {
         if (_uiState.value.youtubeSubsLoading) return
-        if (_uiState.value.authState != GoogleAuthState.SIGNED_IN) {
-            _uiState.update {
-                it.copy(
-                    showSettingsDialog = false,
-                    showAccountDialog = true,
-                    youtubeStatusMessage = "Sign in to your Google Account to import YouTube subscriptions.",
-                )
-            }
-            return
-        }
         _uiState.update { it.copy(youtubeSubsLoading = true, youtubeStatusMessage = null) }
         viewModelScope.launch {
-            val token = resolveAccessTokenForSync()
-            if (token == null) {
-                _uiState.update {
-                    it.copy(
-                        youtubeSubsLoading = false,
-                        youtubeStatusMessage = "Google sign-in expired — reconnect in Google Account.",
-                    )
-                }
+            val ytToken = authManager.getYouTubeAccessToken()
+            if (ytToken == null) {
+                startYouTubeSubsSignIn()
                 return@launch
             }
-            repo.fetchYouTubeSubscriptions(token).fold(
-                onSuccess = { subs ->
-                    val current = _uiState.value.alarmConfig
-                    var autoImported = false
-                    if (subs.isNotEmpty() && current.youtubeChannels.isEmpty()) {
-                        prefs.setYouTubeSubsInitialized(true)
-                        youtubePool = emptyList()
-                        youtubePoolFetchedAtMs = 0L
-                        updateAlarmConfig(current.copy(youtubeChannels = subs))
-                        autoImported = true
-                    }
+            fetchAndApplyYouTubeSubscriptions(ytToken, allowAuthRetry = true)
+        }
+    }
+
+    private fun startYouTubeSubsSignIn() {
+        activeAuthIsYouTubeOnly = true
+        val result = authManager.startAuthSession(
+            scope = viewModelScope,
+            scopes = GoogleAuthManager.YOUTUBE_OAUTH_SCOPES,
+            includeGrantedScopes = false,
+        ) { callbackUrl ->
+            viewModelScope.launch {
+                bringAppToFront()
+                completeYouTubeSignIn(callbackUrl)
+            }
+        }
+        result.onSuccess { session ->
+            _uiState.update {
+                it.copy(
+                    youtubeSubsLoading = false,
+                    activeAuthUrl = session.authUrl,
+                    lanHelperUrl = session.lanHelperUrl,
+                    youtubeStatusMessage = "Approve YouTube read-only access in the browser to import your subscriptions…",
+                )
+            }
+            runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, session.authUrl.toUri()).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                getApplication<Application>().startActivity(intent)
+            }.onFailure {
+                _uiState.update {
+                    it.copy(
+                        showInAppAuthWebView = true,
+                        youtubeStatusMessage = null,
+                    )
+                }
+            }
+        }.onFailure { err ->
+            activeAuthIsYouTubeOnly = false
+            _uiState.update {
+                it.copy(
+                    youtubeSubsLoading = false,
+                    youtubeStatusMessage = err.message ?: "Unable to start YouTube sign-in",
+                )
+            }
+        }
+    }
+
+    private fun completeYouTubeSignIn(rawCodeOrUrl: String) {
+        viewModelScope.launch {
+            activeAuthIsYouTubeOnly = false
+            _uiState.update {
+                it.copy(
+                    showInAppAuthWebView = false,
+                    youtubeSubsLoading = true,
+                    youtubeStatusMessage = "Importing your YouTube subscriptions…",
+                )
+            }
+            authManager.exchangeCodeForYouTubeTokens(rawCodeOrUrl)
+                .onSuccess { tokens ->
+                    _uiState.update { it.copy(activeAuthUrl = null, lanHelperUrl = null) }
+                    bringAppToFront()
+                    fetchAndApplyYouTubeSubscriptions(tokens.accessToken, allowAuthRetry = false)
+                }
+                .onFailure { err ->
                     _uiState.update {
                         it.copy(
                             youtubeSubsLoading = false,
-                            youtubeSubscriptions = subs,
-                            youtubeStatusMessage = when {
-                                subs.isEmpty() -> "No YouTube subscriptions found on this Google account."
-                                autoImported -> "Added ${subs.size} YouTube subscriptions"
-                                else -> "Loaded ${subs.size} YouTube subscriptions — tap any below to toggle"
-                            },
+                            youtubeStatusMessage = err.message ?: "YouTube sign-in failed",
                         )
                     }
-                },
-                onFailure = { err ->
+                    bringAppToFront()
+                }
+        }
+    }
+
+    private suspend fun fetchAndApplyYouTubeSubscriptions(
+        accessToken: String,
+        allowAuthRetry: Boolean,
+    ) {
+        repo.fetchYouTubeSubscriptions(accessToken).fold(
+            onSuccess = { subs ->
+                val current = _uiState.value.alarmConfig
+                var autoImported = false
+                if (subs.isNotEmpty() && current.youtubeChannels.isEmpty()) {
+                    prefs.setYouTubeSubsInitialized(true)
+                    youtubePool = emptyList()
+                    youtubePoolFetchedAtMs = 0L
+                    updateAlarmConfig(current.copy(youtubeChannels = subs))
+                    autoImported = true
+                }
+                _uiState.update {
+                    it.copy(
+                        youtubeSubsLoading = false,
+                        youtubeSubscriptions = subs,
+                        youtubeStatusMessage = when {
+                            subs.isEmpty() -> "No YouTube subscriptions found on this Google account."
+                            autoImported -> "Added ${subs.size} YouTube subscriptions"
+                            else -> "Loaded ${subs.size} YouTube subscriptions — tap any below to toggle"
+                        },
+                    )
+                }
+            },
+            onFailure = { err ->
+                if (allowAuthRetry && (err.message?.contains("permission", ignoreCase = true) == true ||
+                        err.message?.contains("re-login", ignoreCase = true) == true)
+                ) {
+                    prefs.clearYouTubeTokens()
+                    startYouTubeSubsSignIn()
+                } else {
                     _uiState.update {
                         it.copy(
                             youtubeSubsLoading = false,
                             youtubeStatusMessage = err.message ?: "Couldn't load YouTube subscriptions.",
                         )
                     }
-                },
-            )
-        }
+                }
+            },
+        )
     }
 
     fun toggleYouTubeSubscription(channel: YouTubeChannelConfig) {
@@ -1596,6 +1669,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun startGoogleSignIn(openInAppWebView: Boolean = false) {
+        activeAuthIsYouTubeOnly = false
         val result = authManager.startAuthSession(viewModelScope) { callbackUrl ->
             viewModelScope.launch {
                 bringAppToFront()
@@ -1643,6 +1717,10 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun completeGoogleSignIn(rawCodeOrUrl: String) {
+        if (activeAuthIsYouTubeOnly) {
+            completeYouTubeSignIn(rawCodeOrUrl)
+            return
+        }
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -1860,7 +1938,10 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
             }
             val cDef = async { repo.fetchCalendarList(token) }
             val tDef = async { repo.fetchTaskLists(token) }
-            val ytDef = async { repo.fetchYouTubeSubscriptions(token) }
+            val ytDef = async {
+                val ytToken = authManager.getYouTubeAccessToken()
+                if (ytToken != null) repo.fetchYouTubeSubscriptions(ytToken) else Result.success(emptyList())
+            }
             MetadataBundle(pDef.await(), cDef.await(), tDef.await(), ytDef.await())
         }
 

@@ -229,6 +229,35 @@ class FramePrefs(context: Context) {
         prefs.edit { putString(KEY_GOOGLE_TOKENS, obj.toString()) }
     }
 
+    fun loadYouTubeTokens(): GoogleTokens? {
+        val raw = prefs.getString(KEY_YOUTUBE_TOKENS, null) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            val accessToken = obj.optString("accessToken")
+            if (accessToken.isBlank()) return null
+            GoogleTokens(
+                accessToken = accessToken,
+                refreshToken = obj.optString("refreshToken").takeIf { it.isNotBlank() },
+                expiresAtMs = obj.optLong("expiresAtMs", 0L),
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveYouTubeTokens(tokens: GoogleTokens) {
+        val obj = JSONObject().apply {
+            put("accessToken", tokens.accessToken)
+            put("refreshToken", tokens.refreshToken ?: "")
+            put("expiresAtMs", tokens.expiresAtMs)
+        }
+        prefs.edit { putString(KEY_YOUTUBE_TOKENS, obj.toString()) }
+    }
+
+    fun clearYouTubeTokens() {
+        prefs.edit { remove(KEY_YOUTUBE_TOKENS) }
+    }
+
     fun loadAccountProfile(): GoogleAccountProfile? {
         val raw = prefs.getString(KEY_ACCOUNT_PROFILE, null) ?: return null
         return try {
@@ -263,6 +292,7 @@ class FramePrefs(context: Context) {
             remove(KEY_DEFAULT_TASK_LIST_ID)
             remove(KEY_SHOPPING_TASK_LISTS)
             remove(KEY_SELECTED_PHOTO_ALBUMS)
+            remove(KEY_YOUTUBE_TOKENS)
             remove(KEY_YOUTUBE_SUBS_INITIALIZED)
         }
         clearPendingOAuthSession()
@@ -818,6 +848,7 @@ class FramePrefs(context: Context) {
         private const val KEY_PENDING_OAUTH_STATE = "pending_oauth_state_v1"
         private const val KEY_PENDING_REDIRECT_URI = "pending_redirect_uri_v1"
         private const val KEY_GOOGLE_TOKENS = "google_tokens_v1"
+        private const val KEY_YOUTUBE_TOKENS = "youtube_tokens_v1"
         private const val KEY_ACCOUNT_PROFILE = "google_account_profile_v1"
         private const val KEY_SELECTED_CALENDARS = "selected_calendar_ids_v1"
         private const val KEY_SELECTED_TASK_LISTS = "selected_task_list_ids_v1"

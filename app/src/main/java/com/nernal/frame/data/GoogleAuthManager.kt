@@ -63,6 +63,8 @@ class GoogleAuthManager(
 
     fun startAuthSession(
         scope: CoroutineScope,
+        scopes: List<String> = OAUTH_SCOPES,
+        includeGrantedScopes: Boolean = true,
         onCallbackReceived: (String) -> Unit,
     ): Result<PendingAuthSession> = runCatching {
         stopAuthServer()
@@ -91,6 +93,8 @@ class GoogleAuthManager(
             redirectUri = redirectUri,
             codeChallenge = codeChallenge,
             state = state,
+            scopes = scopes,
+            includeGrantedScopes = includeGrantedScopes,
         )
 
         val lanIp = getDeviceLanIp()
@@ -490,6 +494,113 @@ class GoogleAuthManager(
             }
         }
 
+    /** Exchanges a YouTube-only OAuth callback without touching the main Google Calendar/Tasks tokens. */
+    suspend fun exchangeCodeForYouTubeTokens(rawCodeOrUrl: String): Result<GoogleTokens> =
+        tokenMutex.withLock {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val parsed = extractAuthCodeAndState(rawCodeOrUrl)
+                    if (!parsed.error.isNullOrBlank()) {
+                        error("Google YouTube sign-in cancelled or denied (${parsed.error}).")
+                    }
+                    val code = parsed.code?.takeIf { it.isNotBlank() }
+                        ?: error("Could not find an authorization code in the callback.")
+
+                    val session = activeSession
+                    val expectedState = session?.state ?: prefs.loadPendingOAuthState()
+                    if (!parsed.state.isNullOrBlank() && !expectedState.isNullOrBlank() && parsed.state != expectedState) {
+                        error("OAuth state mismatch. Please tap Import YouTube Subs again.")
+                    }
+
+                    val clientId = prefs.loadOAuthClientId().trim()
+                    require(clientId.isNotBlank()) { "OAuth Client ID is empty." }
+                    val clientSecret = prefs.loadOAuthClientSecret().trim()
+                    val redirectUri = session?.redirectUri
+                        ?: prefs.loadPendingRedirectUri()
+                        ?: defaultRedirectUriFor(clientId, null)
+
+                    val formBuilder = FormBody.Builder()
+                        .add("code", code)
+                        .add("client_id", clientId)
+                        .add("redirect_uri", redirectUri)
+                        .add("grant_type", "authorization_code")
+                    if (clientSecret.isNotBlank()) {
+                        formBuilder.add("client_secret", clientSecret)
+                    }
+                    val verifier = session?.codeVerifier ?: prefs.loadPendingCodeVerifier()
+                    if (!verifier.isNullOrBlank()) {
+                        formBuilder.add("code_verifier", verifier)
+                    }
+
+                    val req = Request.Builder()
+                        .url(TOKEN_URL)
+                        .post(formBuilder.build())
+                        .build()
+
+                    val respJson = client.newCall(req).execute().use { resp ->
+                        val text = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            val errMsg = runCatching { JSONObject(text).optString("error_description") }
+                                .getOrNull()?.takeIf { it.isNotBlank() }
+                                ?: runCatching { JSONObject(text).optString("error") }.getOrNull()
+                                ?: "YouTube token exchange failed (HTTP ${resp.code})"
+                            error(errMsg)
+                        }
+                        JSONObject(text)
+                    }
+
+                    val accessToken = respJson.getString("access_token")
+                    val refreshToken = respJson.optString("refresh_token").takeIf { it.isNotBlank() }
+                        ?: prefs.loadYouTubeTokens()?.refreshToken
+                    val expiresInSec = respJson.optLong("expires_in", 3600L)
+                    val tokens = GoogleTokens(
+                        accessToken = accessToken,
+                        refreshToken = refreshToken,
+                        expiresAtMs = System.currentTimeMillis() + expiresInSec * 1000L,
+                    )
+                    prefs.saveYouTubeTokens(tokens)
+                    prefs.clearPendingOAuthSession()
+                    activeSession = null
+                    stopAuthServer()
+                    tokens
+                }
+            }
+        }
+
+    suspend fun getYouTubeAccessToken(): String? = tokenMutex.withLock {
+        val current = prefs.loadYouTubeTokens() ?: return@withLock null
+        if (!current.isExpiredOrExpiringSoon()) return@withLock current.accessToken
+        val refresh = current.refreshToken?.takeIf { it.isNotBlank() } ?: return@withLock null
+        val clientId = prefs.loadOAuthClientId().trim().takeIf { it.isNotBlank() } ?: return@withLock null
+        val clientSecret = prefs.loadOAuthClientSecret().trim()
+        return@withLock withContext(Dispatchers.IO) {
+            runCatching {
+                val formBuilder = FormBody.Builder()
+                    .add("client_id", clientId)
+                    .add("refresh_token", refresh)
+                    .add("grant_type", "refresh_token")
+                if (clientSecret.isNotBlank()) formBuilder.add("client_secret", clientSecret)
+                val req = Request.Builder().url(TOKEN_URL).post(formBuilder.build()).build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        if (resp.code == 400 || resp.code == 401) prefs.clearYouTubeTokens()
+                        return@use null
+                    }
+                    val respJson = JSONObject(resp.body?.string().orEmpty())
+                    val newAccess = respJson.optString("access_token").takeIf { it.isNotBlank() } ?: return@use null
+                    val expiresInSec = respJson.optLong("expires_in", 3600L)
+                    val updated = GoogleTokens(
+                        accessToken = newAccess,
+                        refreshToken = refresh,
+                        expiresAtMs = System.currentTimeMillis() + expiresInSec * 1000L,
+                    )
+                    prefs.saveYouTubeTokens(updated)
+                    newAccess
+                }
+            }.getOrNull()
+        }
+    }
+
     suspend fun getAccessTokenResult(): TokenResult = tokenMutex.withLock {
         val current = prefs.loadGoogleTokens()
             ?: return@withLock TokenResult.AuthRevoked("Google session not found — please sign in.")
@@ -612,6 +723,11 @@ class GoogleAuthManager(
             "https://www.googleapis.com/auth/calendar",
             "https://www.googleapis.com/auth/tasks",
             "https://www.googleapis.com/auth/photospicker.mediaitems.readonly",
+        )
+
+        // Google forbids requesting youtube.readonly alongside drive/photos/incremental scopes;
+        // request YouTube in its own isolated OAuth flow with includeGrantedScopes = false.
+        val YOUTUBE_OAUTH_SCOPES = listOf(
             "https://www.googleapis.com/auth/youtube.readonly",
         )
 
@@ -632,19 +748,23 @@ class GoogleAuthManager(
             redirectUri: String,
             codeChallenge: String,
             state: String,
+            scopes: List<String> = OAUTH_SCOPES,
+            includeGrantedScopes: Boolean = true,
         ): String {
             val params = linkedMapOf(
                 "client_id" to clientId,
                 "redirect_uri" to redirectUri,
                 "response_type" to "code",
-                "scope" to OAUTH_SCOPES.joinToString(" "),
+                "scope" to scopes.joinToString(" "),
                 "access_type" to "offline",
                 "prompt" to "consent",
-                "include_granted_scopes" to "true",
                 "code_challenge" to codeChallenge,
                 "code_challenge_method" to "S256",
                 "state" to state,
             )
+            if (includeGrantedScopes) {
+                params["include_granted_scopes"] = "true"
+            }
             val query = params.entries.joinToString("&") { (k, v) ->
                 "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
             }

@@ -3673,7 +3673,9 @@ private fun MorningAlarmSettingsSection(
 
                 if (!youtubeStatusMessage.isNullOrBlank()) {
                     val isPositive = youtubeStatusMessage.startsWith("Added ") ||
-                        youtubeStatusMessage.startsWith("Loaded ")
+                        youtubeStatusMessage.startsWith("Loaded ") ||
+                        youtubeStatusMessage.startsWith("Approve ") ||
+                        youtubeStatusMessage.startsWith("Importing ")
                     Text(
                         text = youtubeStatusMessage,
                         color = if (isPositive) NernalColors.Gold else NernalColors.Rose,
@@ -3681,7 +3683,7 @@ private fun MorningAlarmSettingsSection(
                     )
                 }
 
-                // Import / toggle channels from signed-in Google YouTube subscriptions
+                // Import / toggle channels via isolated YouTube-only Google OAuth (avoids drive/photos scope conflicts)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
@@ -3702,10 +3704,10 @@ private fun MorningAlarmSettingsSection(
                             )
                         } else {
                             Text(
-                                text = when {
-                                    !googleSignedIn -> "Sign in to Import YouTube Subs"
-                                    youtubeSubscriptions.isEmpty() -> "Import My YouTube Subs"
-                                    else -> "Refresh Subs (${youtubeSubscriptions.size})"
+                                text = if (youtubeSubscriptions.isEmpty()) {
+                                    "Import My YouTube Subs"
+                                } else {
+                                    "Refresh Subs (${youtubeSubscriptions.size})"
                                 },
                                 color = NernalColors.Ink,
                                 fontSize = 12.sp,
