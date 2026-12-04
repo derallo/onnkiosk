@@ -263,6 +263,7 @@ class FramePrefs(context: Context) {
             remove(KEY_DEFAULT_TASK_LIST_ID)
             remove(KEY_SHOPPING_TASK_LISTS)
             remove(KEY_SELECTED_PHOTO_ALBUMS)
+            remove(KEY_YOUTUBE_SUBS_INITIALIZED)
         }
         clearPendingOAuthSession()
     }
@@ -788,6 +789,13 @@ class FramePrefs(context: Context) {
         prefs.edit { putString(KEY_WATCHED_YT_IDS, arr.toString()) }
     }
 
+    fun hasYouTubeSubsInitialized(): Boolean =
+        prefs.getBoolean(KEY_YOUTUBE_SUBS_INITIALIZED, false)
+
+    fun setYouTubeSubsInitialized(initialized: Boolean) {
+        prefs.edit { putBoolean(KEY_YOUTUBE_SUBS_INITIALIZED, initialized) }
+    }
+
     companion object {
         const val DEFAULT_PI_URL = "http://10.0.0.190:3000"
         const val DEFAULT_SLIDE_INTERVAL_SEC = 10
@@ -835,6 +843,7 @@ class FramePrefs(context: Context) {
         private const val KEY_DISMISSED_ALERT_KEYS = "dismissed_alert_keys_v1"
         private const val KEY_ALARM_CONFIG = "alarm_config_v1"
         private const val KEY_WATCHED_YT_IDS = "watched_youtube_ids_v1"
+        private const val KEY_YOUTUBE_SUBS_INITIALIZED = "youtube_subs_initialized_v1"
         private const val MAX_WATCHED_YT_IDS = 80
         private val KEY_REMINDERS = BuildConfig.REMINDERS_PREF_KEY
         private const val KEY_STARRED_IDS = "starred_photo_ids_v1"

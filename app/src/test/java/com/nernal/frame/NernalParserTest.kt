@@ -917,4 +917,41 @@ class NernalParserTest {
         )
         assertEquals("fullVid0001", recycled?.videoId)
     }
+
+    @Test
+    fun parseYouTubeSubscriptionsJsonExtractsChannelsAndPageToken() {
+        val json = """
+            {
+              "nextPageToken": "CAUQAA",
+              "items": [
+                {
+                  "snippet": {
+                    "title": "Veritasium",
+                    "resourceId": { "channelId": "UCHnyfMqiRRG1u-2MsSQLbXA" }
+                  }
+                },
+                {
+                  "snippet": {
+                    "title": "3Blue1Brown",
+                    "resourceId": { "channelId": "UCYO_jab_esuFRV4b17AJtAw" }
+                  }
+                },
+                {
+                  "snippet": {
+                    "title": "Missing ID",
+                    "resourceId": {}
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val (channels, nextToken) = NernalRepository.parseYouTubeSubscriptionsJson(json)
+        assertEquals("CAUQAA", nextToken)
+        assertEquals(2, channels.size)
+        assertEquals("UCHnyfMqiRRG1u-2MsSQLbXA", channels[0].channelId)
+        assertEquals("Veritasium", channels[0].displayTitle)
+        assertEquals("UCYO_jab_esuFRV4b17AJtAw", channels[1].channelId)
+        assertEquals("3Blue1Brown", channels[1].displayTitle)
+    }
 }

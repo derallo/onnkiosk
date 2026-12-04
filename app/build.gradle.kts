@@ -30,8 +30,8 @@ android {
         applicationId = "com.nernal.frame.oauth"
         minSdk = 29
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.3.9-oauth"
+        versionCode = 13
+        versionName = "0.3.10-oauth"
 
         buildConfigField(
             "String",

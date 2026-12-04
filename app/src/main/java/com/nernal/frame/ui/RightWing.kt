@@ -126,6 +126,7 @@ import com.nernal.frame.data.PiConnectionState
 import com.nernal.frame.data.ReminderItem
 import com.nernal.frame.data.VoiceAssistantState
 import com.nernal.frame.data.WeatherData
+import com.nernal.frame.data.YouTubeChannelConfig
 import com.nernal.frame.hardware.ReturnToAppOverlay
 import kotlinx.coroutines.delay
 
@@ -1566,6 +1567,10 @@ fun SettingsDialog(
     onAddYouTubeChannel: (String) -> Unit = {},
     onRemoveYouTubeChannel: (String) -> Unit = {},
     onPlayRandomYouTubeNow: () -> Unit = {},
+    onRefreshYouTubeSubs: () -> Unit = {},
+    onToggleYouTubeSub: (YouTubeChannelConfig) -> Unit = {},
+    onSelectAllYouTubeSubs: () -> Unit = {},
+    onClearYouTubeChannels: () -> Unit = {},
     onPiSyncEnabledChange: (Boolean) -> Unit = {},
     onOpenPiSync: () -> Unit = {},
     onCalendarViewModeChange: (CalendarViewMode) -> Unit = {},
@@ -2281,13 +2286,20 @@ fun SettingsDialog(
                     // Morning Alarm, Daily Brief & YouTube Video
                     MorningAlarmSettingsSection(
                         alarmConfig = state.alarmConfig,
+                        googleSignedIn = state.authState == GoogleAuthState.SIGNED_IN,
                         youtubeResolving = state.youtubeChannelResolving,
+                        youtubeSubsLoading = state.youtubeSubsLoading,
+                        youtubeSubscriptions = state.youtubeSubscriptions,
                         youtubeStatusMessage = state.youtubeStatusMessage,
                         onUpdateAlarmConfig = onUpdateAlarmConfig,
                         onTestAlarm = onTestAlarm,
                         onAddYouTubeChannel = onAddYouTubeChannel,
                         onRemoveYouTubeChannel = onRemoveYouTubeChannel,
                         onPlayRandomYouTubeNow = onPlayRandomYouTubeNow,
+                        onRefreshYouTubeSubs = onRefreshYouTubeSubs,
+                        onToggleYouTubeSub = onToggleYouTubeSub,
+                        onSelectAllYouTubeSubs = onSelectAllYouTubeSubs,
+                        onClearYouTubeChannels = onClearYouTubeChannels,
                     )
                 }
 
@@ -3357,13 +3369,20 @@ private fun HardwareBadgeChip(label: String, available: Boolean) {
 @Composable
 private fun MorningAlarmSettingsSection(
     alarmConfig: AlarmConfig,
+    googleSignedIn: Boolean,
     youtubeResolving: Boolean,
+    youtubeSubsLoading: Boolean,
+    youtubeSubscriptions: List<YouTubeChannelConfig>,
     youtubeStatusMessage: String?,
     onUpdateAlarmConfig: (AlarmConfig) -> Unit,
     onTestAlarm: () -> Unit,
     onAddYouTubeChannel: (String) -> Unit,
     onRemoveYouTubeChannel: (String) -> Unit,
     onPlayRandomYouTubeNow: () -> Unit,
+    onRefreshYouTubeSubs: () -> Unit,
+    onToggleYouTubeSub: (YouTubeChannelConfig) -> Unit,
+    onSelectAllYouTubeSubs: () -> Unit,
+    onClearYouTubeChannels: () -> Unit,
 ) {
     var channelDraft by remember { mutableStateOf("") }
     var lastChannelCount by remember { mutableStateOf(alarmConfig.youtubeChannels.size) }
@@ -3653,19 +3672,107 @@ private fun MorningAlarmSettingsSection(
                 }
 
                 if (!youtubeStatusMessage.isNullOrBlank()) {
+                    val isPositive = youtubeStatusMessage.startsWith("Added ") ||
+                        youtubeStatusMessage.startsWith("Loaded ")
                     Text(
                         text = youtubeStatusMessage,
-                        color = if (youtubeStatusMessage.startsWith("Added ")) NernalColors.Gold else NernalColors.Rose,
+                        color = if (isPositive) NernalColors.Gold else NernalColors.Rose,
                         fontSize = 12.sp,
                     )
                 }
 
-                if (alarmConfig.youtubeChannels.isNotEmpty()) {
+                // Import / toggle channels from signed-in Google YouTube subscriptions
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onRefreshYouTubeSubs,
+                        enabled = !youtubeSubsLoading,
+                        border = BorderStroke(1.dp, NernalColors.Border),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(44.dp),
+                    ) {
+                        if (youtubeSubsLoading) {
+                            CircularProgressIndicator(
+                                color = NernalColors.Gold,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        } else {
+                            Text(
+                                text = when {
+                                    !googleSignedIn -> "Sign in to Import YouTube Subs"
+                                    youtubeSubscriptions.isEmpty() -> "Import My YouTube Subs"
+                                    else -> "Refresh Subs (${youtubeSubscriptions.size})"
+                                },
+                                color = NernalColors.Ink,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    if (youtubeSubscriptions.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = onSelectAllYouTubeSubs,
+                            border = BorderStroke(1.dp, NernalColors.Gold.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(44.dp),
+                        ) {
+                            Text("Use All Subs", color = NernalColors.Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (alarmConfig.youtubeChannels.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = onClearYouTubeChannels,
+                            border = BorderStroke(1.dp, NernalColors.Border),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(44.dp),
+                        ) {
+                            Text("Clear (${alarmConfig.youtubeChannels.size})", color = NernalColors.InkMuted, fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                if (youtubeSubscriptions.isNotEmpty()) {
+                    val activeIds = remember(alarmConfig.youtubeChannels) {
+                        alarmConfig.youtubeChannels.map { it.channelId }.toSet()
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Tap subscriptions to include (${youtubeSubscriptions.count { it.channelId in activeIds }}/${youtubeSubscriptions.size} active):",
+                            color = NernalColors.InkMuted,
+                            fontSize = 11.sp,
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            for (sub in youtubeSubscriptions) {
+                                SettingChip(
+                                    label = sub.displayTitle,
+                                    selected = sub.channelId in activeIds,
+                                    onClick = { onToggleYouTubeSub(sub) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val subIds = remember(youtubeSubscriptions) {
+                    youtubeSubscriptions.map { it.channelId }.toSet()
+                }
+                val manualOrSavedChannels = remember(alarmConfig.youtubeChannels, subIds) {
+                    if (subIds.isEmpty()) alarmConfig.youtubeChannels
+                    else alarmConfig.youtubeChannels.filterNot { it.channelId in subIds }
+                }
+                if (manualOrSavedChannels.isNotEmpty()) {
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        for (ch in alarmConfig.youtubeChannels) {
+                        for (ch in manualOrSavedChannels) {
                             Surface(
                                 color = NernalColors.Card,
                                 shape = RoundedCornerShape(10.dp),

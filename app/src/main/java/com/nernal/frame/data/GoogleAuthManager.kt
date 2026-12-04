@@ -612,6 +612,7 @@ class GoogleAuthManager(
             "https://www.googleapis.com/auth/calendar",
             "https://www.googleapis.com/auth/tasks",
             "https://www.googleapis.com/auth/photospicker.mediaitems.readonly",
+            "https://www.googleapis.com/auth/youtube.readonly",
         )
 
         fun generateCodeVerifier(): String {

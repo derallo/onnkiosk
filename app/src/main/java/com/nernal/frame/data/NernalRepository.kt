@@ -1566,8 +1566,10 @@ class NernalRepository(private val cacheDir: File? = null) {
     suspend fun fetchYouTubeChannelVideos(channels: List<YouTubeChannelConfig>): List<YouTubeVideoItem> =
         withContext(Dispatchers.IO) {
             if (channels.isEmpty()) return@withContext emptyList()
+            // Sample up to 12 random channels per refresh so accounts with 100+ subs stay fast and avoid rate limits.
+            val sample = if (channels.size > 12) channels.shuffled().take(12) else channels
             coroutineScope {
-                channels.map { ch ->
+                sample.map { ch ->
                     async {
                         runCatching { fetchSingleYouTubeFeed(ch.channelId).second }
                             .getOrDefault(emptyList())
@@ -1575,6 +1577,65 @@ class NernalRepository(private val cacheDir: File? = null) {
                 }.awaitAll().flatten().distinctBy { it.videoId }
             }
         }
+
+    suspend fun fetchYouTubeSubscriptions(
+        accessToken: String,
+        maxPages: Int = 4,
+    ): Result<List<YouTubeChannelConfig>> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Sign in to Google Account first."))
+        }
+        val collected = LinkedHashMap<String, YouTubeChannelConfig>()
+        var pageToken: String? = null
+        var page = 0
+        try {
+            while (page < maxPages) {
+                val url = buildString {
+                    append("https://www.googleapis.com/youtube/v3/subscriptions")
+                    append("?part=snippet&mine=true&maxResults=50&order=alphabetical")
+                    if (!pageToken.isNullOrBlank()) {
+                        append("&pageToken=")
+                        append(URLEncoder.encode(pageToken, "UTF-8"))
+                    }
+                }
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $accessToken")
+                    .build()
+                val bodyStr = httpClient.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (resp.code == 401 || resp.code == 403) {
+                        val lower = raw.lowercase(Locale.US)
+                        val msg = if (lower.contains("insufficient") || lower.contains("scope") || resp.code == 401) {
+                            "YouTube access needs one quick re-login: open Google Account, Sign Out, then Sign In again."
+                        } else if (lower.contains("not been used") || lower.contains("disabled")) {
+                            "Enable YouTube Data API v3 in your Google Cloud project."
+                        } else {
+                            "YouTube permission denied (HTTP ${resp.code}). Try signing out & back into Google Account."
+                        }
+                        return@withContext Result.failure(IllegalStateException(msg))
+                    }
+                    if (resp.code == 404) {
+                        return@withContext Result.success(emptyList())
+                    }
+                    if (!resp.isSuccessful) {
+                        return@withContext Result.failure(IllegalStateException("YouTube subscriptions failed (HTTP ${resp.code})"))
+                    }
+                    raw
+                }
+                val (items, nextToken) = parseYouTubeSubscriptionsJson(bodyStr)
+                for (ch in items) {
+                    collected.putIfAbsent(ch.channelId, ch)
+                }
+                pageToken = nextToken
+                page++
+                if (pageToken.isNullOrBlank()) break
+            }
+            Result.success(collected.values.toList())
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(e.message ?: "Failed to load YouTube subscriptions"))
+        }
+    }
 
     private fun fetchSingleYouTubeFeed(channelId: String): Pair<String, List<YouTubeVideoItem>> {
         val rssUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=$channelId"
@@ -2360,6 +2421,29 @@ class NernalRepository(private val cacheDir: File? = null) {
                 }
             }
             return ParsedLocationQuery(searchName = trimmed)
+        }
+
+        fun parseYouTubeSubscriptionsJson(jsonText: String): Pair<List<YouTubeChannelConfig>, String?> {
+            val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return emptyList<YouTubeChannelConfig>() to null
+            val nextPageToken = root.optString("nextPageToken").takeIf { it.isNotBlank() }
+            val items = root.optJSONArray("items") ?: return emptyList<YouTubeChannelConfig>() to nextPageToken
+            val channels = buildList(items.length()) {
+                for (i in 0 until items.length()) {
+                    val snippet = items.optJSONObject(i)?.optJSONObject("snippet") ?: continue
+                    val resourceId = snippet.optJSONObject("resourceId") ?: continue
+                    val channelId = resourceId.optString("channelId").trim()
+                    if (channelId.isBlank()) continue
+                    val title = snippet.optString("title").trim()
+                    add(
+                        YouTubeChannelConfig(
+                            input = "https://www.youtube.com/channel/$channelId",
+                            channelId = channelId,
+                            title = title.ifBlank { channelId },
+                        )
+                    )
+                }
+            }
+            return channels to nextPageToken
         }
     }
 }

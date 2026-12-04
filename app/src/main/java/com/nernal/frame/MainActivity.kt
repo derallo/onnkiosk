@@ -553,6 +553,10 @@ private fun NernalFrameRoot(
                 onAddYouTubeChannel = viewModel::addYouTubeChannel,
                 onRemoveYouTubeChannel = viewModel::removeYouTubeChannel,
                 onPlayRandomYouTubeNow = { viewModel.playRandomMorningVideo(fallbackToChimeOnFailure = false) },
+                onRefreshYouTubeSubs = viewModel::refreshYouTubeSubscriptions,
+                onToggleYouTubeSub = viewModel::toggleYouTubeSubscription,
+                onSelectAllYouTubeSubs = viewModel::selectAllYouTubeSubscriptions,
+                onClearYouTubeChannels = viewModel::clearYouTubeChannels,
                 onPiSyncEnabledChange = viewModel::setPiSyncEnabled,
                 onOpenPiSync = {
                     viewModel.setShowSettingsDialog(false)

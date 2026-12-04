@@ -44,6 +44,7 @@ import com.nernal.frame.data.VoiceAssistantState
 import com.nernal.frame.data.VoiceContextSnapshot
 import com.nernal.frame.data.WeatherAlert
 import com.nernal.frame.data.WeatherData
+import com.nernal.frame.data.YouTubeChannelConfig
 import com.nernal.frame.data.YouTubeVideoItem
 import com.nernal.frame.data.isEventWithinReminderWindow
 import com.nernal.frame.data.selectRandomUnwatchedVideo
@@ -117,6 +118,8 @@ data class NernalUiState(
     val activeYouTubeVideo: YouTubeVideoItem? = null,
     val youtubeLoading: Boolean = false,
     val youtubeChannelResolving: Boolean = false,
+    val youtubeSubsLoading: Boolean = false,
+    val youtubeSubscriptions: List<YouTubeChannelConfig> = emptyList(),
     val youtubeStatusMessage: String? = null,
     val showRadarModal: Boolean = false,
     val radarData: RadarData? = null,
@@ -820,6 +823,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     youtubePool = emptyList()
                     youtubePoolFetchedAtMs = 0L
+                    prefs.setYouTubeSubsInitialized(true)
                     updateAlarmConfig(updated)
                     _uiState.update {
                         it.copy(
@@ -845,12 +849,112 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
         val nextChannels = current.youtubeChannels.filterNot { it.channelId == channelId }
         youtubePool = emptyList()
         youtubePoolFetchedAtMs = 0L
+        prefs.setYouTubeSubsInitialized(true)
         updateAlarmConfig(
             current.copy(
                 youtubeChannels = nextChannels,
                 youtubeEnabled = if (nextChannels.isEmpty()) false else current.youtubeEnabled,
             )
         )
+        _uiState.update { it.copy(youtubeStatusMessage = null) }
+    }
+
+    fun refreshYouTubeSubscriptions() {
+        if (_uiState.value.youtubeSubsLoading) return
+        if (_uiState.value.authState != GoogleAuthState.SIGNED_IN) {
+            _uiState.update {
+                it.copy(
+                    showSettingsDialog = false,
+                    showAccountDialog = true,
+                    youtubeStatusMessage = "Sign in to your Google Account to import YouTube subscriptions.",
+                )
+            }
+            return
+        }
+        _uiState.update { it.copy(youtubeSubsLoading = true, youtubeStatusMessage = null) }
+        viewModelScope.launch {
+            val token = resolveAccessTokenForSync()
+            if (token == null) {
+                _uiState.update {
+                    it.copy(
+                        youtubeSubsLoading = false,
+                        youtubeStatusMessage = "Google sign-in expired — reconnect in Google Account.",
+                    )
+                }
+                return@launch
+            }
+            repo.fetchYouTubeSubscriptions(token).fold(
+                onSuccess = { subs ->
+                    val current = _uiState.value.alarmConfig
+                    var autoImported = false
+                    if (subs.isNotEmpty() && current.youtubeChannels.isEmpty()) {
+                        prefs.setYouTubeSubsInitialized(true)
+                        youtubePool = emptyList()
+                        youtubePoolFetchedAtMs = 0L
+                        updateAlarmConfig(current.copy(youtubeChannels = subs))
+                        autoImported = true
+                    }
+                    _uiState.update {
+                        it.copy(
+                            youtubeSubsLoading = false,
+                            youtubeSubscriptions = subs,
+                            youtubeStatusMessage = when {
+                                subs.isEmpty() -> "No YouTube subscriptions found on this Google account."
+                                autoImported -> "Added ${subs.size} YouTube subscriptions"
+                                else -> "Loaded ${subs.size} YouTube subscriptions — tap any below to toggle"
+                            },
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            youtubeSubsLoading = false,
+                            youtubeStatusMessage = err.message ?: "Couldn't load YouTube subscriptions.",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun toggleYouTubeSubscription(channel: YouTubeChannelConfig) {
+        val current = _uiState.value.alarmConfig
+        val exists = current.youtubeChannels.any { it.channelId == channel.channelId }
+        val nextChannels = if (exists) {
+            current.youtubeChannels.filterNot { it.channelId == channel.channelId }
+        } else {
+            current.youtubeChannels + channel
+        }
+        youtubePool = emptyList()
+        youtubePoolFetchedAtMs = 0L
+        prefs.setYouTubeSubsInitialized(true)
+        updateAlarmConfig(
+            current.copy(
+                youtubeChannels = nextChannels,
+                youtubeEnabled = if (nextChannels.isEmpty()) false else current.youtubeEnabled,
+            )
+        )
+    }
+
+    fun selectAllYouTubeSubscriptions() {
+        val subs = _uiState.value.youtubeSubscriptions
+        if (subs.isEmpty()) return
+        val current = _uiState.value.alarmConfig
+        val merged = (current.youtubeChannels + subs).distinctBy { it.channelId }
+        youtubePool = emptyList()
+        youtubePoolFetchedAtMs = 0L
+        prefs.setYouTubeSubsInitialized(true)
+        updateAlarmConfig(current.copy(youtubeChannels = merged))
+        _uiState.update { it.copy(youtubeStatusMessage = "Added all ${subs.size} subscriptions") }
+    }
+
+    fun clearYouTubeChannels() {
+        val current = _uiState.value.alarmConfig
+        youtubePool = emptyList()
+        youtubePoolFetchedAtMs = 0L
+        prefs.setYouTubeSubsInitialized(true)
+        updateAlarmConfig(current.copy(youtubeChannels = emptyList(), youtubeEnabled = false))
         _uiState.update { it.copy(youtubeStatusMessage = null) }
     }
 
@@ -1624,6 +1728,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
                 selectedTaskListIds = emptySet(),
                 defaultTaskListId = null,
                 tasksError = null,
+                youtubeSubscriptions = emptyList(),
                 photosApiError = null,
                 pickerSessionUri = null,
                 pickerPolling = false,
@@ -1747,7 +1852,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
 
         _uiState.update { it.copy(googleSyncing = true) }
 
-        val (profileRes, calRes, taskListRes) = coroutineScope {
+        val (profileRes, calRes, taskListRes, ytSubsRes) = coroutineScope {
             val pDef = async {
                 if (_uiState.value.accountProfile == null) {
                     runCatching { authManager.fetchUserProfile(token) }.getOrNull()
@@ -1755,7 +1860,8 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
             }
             val cDef = async { repo.fetchCalendarList(token) }
             val tDef = async { repo.fetchTaskLists(token) }
-            MetadataBundle(pDef.await(), cDef.await(), tDef.await())
+            val ytDef = async { repo.fetchYouTubeSubscriptions(token) }
+            MetadataBundle(pDef.await(), cDef.await(), tDef.await(), ytDef.await())
         }
 
         profileRes?.let { prof ->
@@ -1809,6 +1915,20 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { it.copy(tasksError = err.message) }
         }
 
+        ytSubsRes.onSuccess { subs ->
+            _uiState.update { it.copy(youtubeSubscriptions = subs) }
+            if (!BuildConfig.IS_NERNAL_FAMILY_BUILD &&
+                subs.isNotEmpty() &&
+                !prefs.hasYouTubeSubsInitialized() &&
+                _uiState.value.alarmConfig.youtubeChannels.isEmpty()
+            ) {
+                prefs.setYouTubeSubsInitialized(true)
+                youtubePool = emptyList()
+                youtubePoolFetchedAtMs = 0L
+                updateAlarmConfig(_uiState.value.alarmConfig.copy(youtubeChannels = subs))
+            }
+        }
+
         syncGoogleDataLocked(includePhotos = forcePhotoRefresh, preloadedToken = token)
     }
 
@@ -1816,6 +1936,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
         val profile: GoogleAccountProfile?,
         val calendars: Result<List<GoogleCalendarInfo>>,
         val taskLists: Result<List<GoogleTaskListInfo>>,
+        val youtubeSubs: Result<List<YouTubeChannelConfig>>,
     )
 
     private suspend fun syncGoogleData(includePhotos: Boolean) = syncMutex.withLock {
