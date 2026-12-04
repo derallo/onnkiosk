@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -194,6 +195,7 @@ fun LifestyleWing(
     onSpeakClick: () -> Unit = {},
     onToggleCameraWake: () -> Unit = {},
     onOpenMemories: () -> Unit = {},
+    onPlayYouTubeNow: () -> Unit = {},
     onEnterFullscreen: () -> Unit,
     onDimScreen: () -> Unit,
     onInspectPhoto: () -> Unit,
@@ -291,6 +293,7 @@ fun LifestyleWing(
                         onOpenPiSync = onOpenPiSync,
                         onOpenAccount = onOpenAccount,
                         onToggleCameraWake = onToggleCameraWake,
+                        onPlayYouTubeNow = onPlayYouTubeNow,
                         onDimScreen = onDimScreen,
                         onOpenSettings = onOpenSettings,
                         modifier = Modifier
@@ -330,6 +333,7 @@ private fun PhotoTopUtilityOverlay(
     onOpenPiSync: () -> Unit,
     onOpenAccount: () -> Unit,
     onToggleCameraWake: () -> Unit,
+    onPlayYouTubeNow: () -> Unit,
     onDimScreen: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -544,6 +548,16 @@ private fun PhotoTopUtilityOverlay(
                         )
                     }
                 }
+            }
+
+            if (state.capabilities.hasAudioOutput && state.alarmConfig.showYouTubeButton) {
+                UtilityIconButton(
+                    icon = Icons.Rounded.Tv,
+                    contentDescription = "Play Random YouTube Video",
+                    containerColor = overlayCardColor,
+                    shadowElevation = 4.dp,
+                    onClick = onPlayYouTubeNow,
+                )
             }
 
             UtilityIconButton(
@@ -3532,6 +3546,48 @@ private fun MorningAlarmSettingsSection(
                     Switch(
                         checked = alarmConfig.youtubeEnabled,
                         onCheckedChange = { onUpdateAlarmConfig(alarmConfig.copy(youtubeEnabled = it)) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = NernalColors.Bg,
+                            checkedTrackColor = NernalColors.Gold,
+                            uncheckedThumbColor = NernalColors.InkMuted,
+                            uncheckedTrackColor = NernalColors.CardSubtle,
+                        ),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tv,
+                            contentDescription = null,
+                            tint = NernalColors.Gold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Show TV Button on Home Screen",
+                                color = NernalColors.Ink,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Quick-play a random YouTube video from the top-right bar",
+                                color = NernalColors.InkMuted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = alarmConfig.showYouTubeButton,
+                        onCheckedChange = { onUpdateAlarmConfig(alarmConfig.copy(showYouTubeButton = it)) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = NernalColors.Bg,
                             checkedTrackColor = NernalColors.Gold,

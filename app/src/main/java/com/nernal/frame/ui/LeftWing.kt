@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material.icons.rounded.Visibility
@@ -3627,6 +3628,7 @@ private fun TopUtilityActionButtons(
     onSpeakClick: () -> Unit,
     onToggleCameraWake: () -> Unit,
     onOpenMemories: () -> Unit,
+    onPlayYouTubeNow: () -> Unit,
     onDimScreen: () -> Unit,
     onOpenWifiSettings: () -> Unit,
 ) {
@@ -3780,6 +3782,20 @@ private fun TopUtilityActionButtons(
         }
     }
 
+    if (state.capabilities.hasAudioOutput && state.alarmConfig.showYouTubeButton) {
+        Surface(
+            onClick = onPlayYouTubeNow,
+            color = NernalColors.Card,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, NernalColors.Border),
+            modifier = iconButtonModifier,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Tv, "Play Random YouTube Video", tint = NernalColors.Gold, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+
     // Night (stays in night mode until turned off)
     Surface(
         onClick = onDimScreen,
@@ -3820,6 +3836,7 @@ fun FullWidthTopHeaderCard(
     onSpeakClick: () -> Unit = {},
     onToggleCameraWake: () -> Unit = {},
     onOpenMemories: () -> Unit = {},
+    onPlayYouTubeNow: () -> Unit = {},
     onDimScreen: () -> Unit,
     onOpenWifiSettings: () -> Unit,
     isPortrait: Boolean = false,
@@ -3875,6 +3892,7 @@ fun FullWidthTopHeaderCard(
                         onSpeakClick = onSpeakClick,
                         onToggleCameraWake = onToggleCameraWake,
                         onOpenMemories = onOpenMemories,
+                        onPlayYouTubeNow = onPlayYouTubeNow,
                         onDimScreen = onDimScreen,
                         onOpenWifiSettings = onOpenWifiSettings,
                     )
@@ -3997,6 +4015,7 @@ fun CalendarPrimaryWing(
     onSpeakClick: () -> Unit = {},
     onToggleCameraWake: () -> Unit = {},
     onOpenMemories: () -> Unit = {},
+    onPlayYouTubeNow: () -> Unit = {},
     onDimScreen: () -> Unit,
     onOpenWifiSettings: () -> Unit,
     onToggleCalendarPrimary: ((Boolean) -> Unit)? = null,
@@ -4039,6 +4058,7 @@ fun CalendarPrimaryWing(
             onSpeakClick = onSpeakClick,
             onToggleCameraWake = onToggleCameraWake,
             onOpenMemories = onOpenMemories,
+            onPlayYouTubeNow = onPlayYouTubeNow,
             onDimScreen = onDimScreen,
             onOpenWifiSettings = onOpenWifiSettings,
             isPortrait = isPortrait,

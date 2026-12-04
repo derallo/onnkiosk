@@ -98,6 +98,7 @@ data class AlarmConfig(
     val label: String = "Morning Alarm",
     val youtubeEnabled: Boolean = false,
     val youtubeChannels: List<YouTubeChannelConfig> = emptyList(),
+    val showYouTubeButton: Boolean = !BuildConfig.IS_NERNAL_FAMILY_BUILD,
 ) {
     val formattedTime: String
         get() {

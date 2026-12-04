@@ -731,6 +731,7 @@ class FramePrefs(context: Context) {
                 label = obj.optString("label", "Morning Alarm").ifBlank { "Morning Alarm" },
                 youtubeEnabled = obj.optBoolean("youtubeEnabled", false),
                 youtubeChannels = ytChannels,
+                showYouTubeButton = obj.optBoolean("showYouTubeButton", !BuildConfig.IS_NERNAL_FAMILY_BUILD),
             )
         } catch (_: Exception) {
             AlarmConfig()
@@ -759,6 +760,7 @@ class FramePrefs(context: Context) {
             put("label", config.label.ifBlank { "Morning Alarm" })
             put("youtubeEnabled", config.youtubeEnabled)
             put("youtubeChannels", ytArr)
+            put("showYouTubeButton", config.showYouTubeButton)
         }
         prefs.edit { putString(KEY_ALARM_CONFIG, obj.toString()) }
     }

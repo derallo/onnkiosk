@@ -857,10 +857,16 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
     fun playRandomMorningVideo(
         fallbackToChimeOnFailure: Boolean = false,
         isTestFallback: Boolean = false,
+        openSettingsIfEmpty: Boolean = false,
     ) {
         val channels = _uiState.value.alarmConfig.youtubeChannels
         if (channels.isEmpty()) {
-            _uiState.update { it.copy(youtubeStatusMessage = "Add at least one YouTube channel first.") }
+            _uiState.update {
+                it.copy(
+                    showSettingsDialog = if (openSettingsIfEmpty) true else it.showSettingsDialog,
+                    youtubeStatusMessage = "Add at least one YouTube channel first.",
+                )
+            }
             if (fallbackToChimeOnFailure) ringStandardAlarm(isTest = isTestFallback)
             return
         }
