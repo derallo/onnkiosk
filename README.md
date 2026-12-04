@@ -48,7 +48,7 @@ Onnkiosk is **100% functional with no AI key**. If you choose to add an optional
 
 ## Hardware Optimization
 
-- **Target Device**: Walmart Onn 8" Tablet (`ceres-b3`, 1280×800) or any Android 13+ (API 33+) tablet (such as Fire Tablets running LineageOS, 1920×1200) in either landscape or portrait mode.
+- **Target Device**: Walmart Onn 8" Tablet (`ceres-b3`, 1280×800) or any Android 10+ (API 29+) tablet (such as CHUWI HiPad X or Fire Tablets running LineageOS, 1920×1200) in either landscape or portrait mode.
 - **Orientation**: Adaptive (`fullUser`) — renders a 2-column dashboard in landscape and a full-width vertical stack (Unified Header + Weather on top, Home Hub in the middle, Photo Carousel on the bottom) in portrait.
 - **Display**: High-contrast pure-black dark theme designed for ambient wall-mount or countertop kitchen/living room kiosks.
 

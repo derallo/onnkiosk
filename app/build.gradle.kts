@@ -28,7 +28,7 @@ android {
 
     defaultConfig {
         applicationId = "com.nernal.frame.oauth"
-        minSdk = 33
+        minSdk = 29
         targetSdk = 36
         versionCode = 11
         versionName = "0.3.8-oauth"
