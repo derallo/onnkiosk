@@ -2442,7 +2442,6 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
         if (photos.isEmpty()) return
         if (manual) {
             touchUserActivity()
-            tempFullscreenJob?.cancel()
             consecutivePhotoFailures = 0
         }
         val nextIndex = ((state.currentPhotoIndex + delta) % photos.size + photos.size) % photos.size
@@ -2527,7 +2526,6 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleCurrentStarred() {
         val current = _uiState.value.currentPhoto ?: return
-        tempFullscreenJob?.cancel()
         var nowStarred = false
         _uiState.update { state ->
             val nextIds = state.starredIds.toMutableSet()
@@ -2817,22 +2815,8 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
         loadCurrentAndPreloadNext()
     }
 
-    private var tempFullscreenJob: kotlinx.coroutines.Job? = null
-
-    fun inspectPhotoTemporary(durationSec: Int = 10) {
-        lastManualNavMs = System.currentTimeMillis()
-        tempFullscreenJob?.cancel()
-        _uiState.update { it.copy(fullscreenMode = true) }
-        tempFullscreenJob = viewModelScope.launch {
-            delay(durationSec * 1000L)
-            _uiState.update { it.copy(fullscreenMode = false) }
-            lastManualNavMs = System.currentTimeMillis()
-        }
-    }
-
     fun setFullscreen(enabled: Boolean) {
         touchUserActivity()
-        tempFullscreenJob?.cancel()
         lastManualNavMs = System.currentTimeMillis()
         _uiState.update { it.copy(fullscreenMode = enabled) }
     }

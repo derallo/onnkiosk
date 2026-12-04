@@ -107,10 +107,10 @@ When held or mounted vertically (`height > width`), Onnkiosk automatically reorg
   - When speakers are detected, upcoming events (1–5 minutes before start) play a gentle 4-note chime and speak the event aloud (toggleable in Settings, with a **Test Chime & Voice** button), and Event Details, Weather Assessment, Quick Answers, and Memory Book entries provide a **Read Aloud** button.
 - **Memory Book (`Memories` book button)**: Browse saved local recipes and family notes, with category filtering and Read Aloud.
 - **Google Photos Ambient Slideshow**:
-  - Automatically rotates photos at configurable intervals (`5s`, `10s`, `15s`, `20s`, `30s`, `60s`), with swipe left/right navigation and tap-to-inspect fullscreen for 10 seconds. Starred photos show a subtle top-right `★` badge.
+  - Automatically rotates photos at configurable intervals (`5s`, `10s`, `15s`, `20s`, `30s`, `60s`), with swipe left/right navigation and tap-to-enter persistent fullscreen mode. Starred photos show a subtle top-right `★` badge.
   - **Multi-Year & Album Filters**: Filter photos across specific years or all years in Settings, or filter by album.
   - **Bottom Control Bar (left to right)**: Uniform 48dp buttons for **Prev (`<`)**, **Pause/Play (`⏸/▶`)**, **Fullscreen (`⛶`)**, and **Next (`>`)** on the left, with **Star filter (`★ Only / ☆ Off`)**, **Favorite (`★`)**, and **Hide (`▸|`)** on the right (no Album · Year label clutter).
-  - **Fullscreen Slideshow Mode**: Tap the fullscreen expansion icon in the bottom photo bar for an edge-to-edge frame view that stays full brightness unless you tap the **Dim** (moon) button in the bottom control bar. Remains in fullscreen mode for 30 minutes or until touched/dismissed.
+  - **Fullscreen Slideshow Mode**: Tap any photo (or the fullscreen icon in the bottom photo bar) for an edge-to-edge frame view that stays full brightness unless you tap the **Dim** (moon) button in the bottom control bar. Continues rotating photos indefinitely until you tap the photo or **Exit**; upcoming event alerts, alarms, and morning YouTube videos still pop up on top of fullscreen photos.
   - **Auto-Detect Album Links**: Add a Google Task containing a `photos.app.goo.gl` link and Onnkiosk imports it into the slideshow automatically and marks the task complete.
 
 ---

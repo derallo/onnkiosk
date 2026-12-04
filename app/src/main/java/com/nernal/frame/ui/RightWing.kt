@@ -1198,8 +1198,6 @@ fun FullscreenSlideshowOverlay(
         if (view != null && imm != null) {
             imm.hideSoftInputFromWindow(view.windowToken, 0)
         }
-        delay(30 * 60_000L)
-        dismissKeyboardAndReturn()
     }
 
     Box(

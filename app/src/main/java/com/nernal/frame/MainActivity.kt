@@ -422,7 +422,7 @@ private fun NernalFrameRoot(
                     onPlayYouTubeNow = { viewModel.playRandomMorningVideo(openSettingsIfEmpty = true) },
                     onEnterFullscreen = { viewModel.setFullscreen(true) },
                     onDimScreen = { viewModel.setNightMode(true) },
-                    onInspectPhoto = { viewModel.inspectPhotoTemporary(10) },
+                    onInspectPhoto = { viewModel.setFullscreen(true) },
                     onToggleCalendarPrimary = viewModel::setCalendarPrimaryMode,
                     showTopUtilityBar = false,
                     isPortrait = true,
@@ -484,7 +484,7 @@ private fun NernalFrameRoot(
                     onPlayYouTubeNow = { viewModel.playRandomMorningVideo(openSettingsIfEmpty = true) },
                     onEnterFullscreen = { viewModel.setFullscreen(true) },
                     onDimScreen = { viewModel.setNightMode(true) },
-                    onInspectPhoto = { viewModel.inspectPhotoTemporary(10) },
+                    onInspectPhoto = { viewModel.setFullscreen(true) },
                     onToggleCalendarPrimary = viewModel::setCalendarPrimaryMode,
                     modifier = Modifier
                         .weight(1f)
