@@ -703,6 +703,25 @@ class FramePrefs(context: Context) {
             val timing = runCatching {
                 AlarmBriefTiming.valueOf(obj.optString("speakBriefTiming", AlarmBriefTiming.ON_DISMISS.name))
             }.getOrDefault(AlarmBriefTiming.ON_DISMISS)
+            val ytArr = obj.optJSONArray("youtubeChannels")
+            val ytChannels = if (ytArr != null) {
+                buildList(ytArr.length()) {
+                    for (i in 0 until ytArr.length()) {
+                        val ch = ytArr.optJSONObject(i) ?: continue
+                        val cid = ch.optString("channelId").trim()
+                        if (cid.isBlank()) continue
+                        add(
+                            YouTubeChannelConfig(
+                                input = ch.optString("input").trim().ifBlank { cid },
+                                channelId = cid,
+                                title = ch.optString("title").trim(),
+                            )
+                        )
+                    }
+                }
+            } else {
+                emptyList()
+            }
             AlarmConfig(
                 enabled = obj.optBoolean("enabled", false),
                 hour24 = obj.optInt("hour24", 7).coerceIn(0, 23),
@@ -710,6 +729,8 @@ class FramePrefs(context: Context) {
                 daysOfWeek = days,
                 speakBriefTiming = timing,
                 label = obj.optString("label", "Morning Alarm").ifBlank { "Morning Alarm" },
+                youtubeEnabled = obj.optBoolean("youtubeEnabled", false),
+                youtubeChannels = ytChannels,
             )
         } catch (_: Exception) {
             AlarmConfig()
@@ -719,6 +740,16 @@ class FramePrefs(context: Context) {
     fun saveAlarmConfig(config: AlarmConfig) {
         val daysArr = JSONArray()
         config.daysOfWeek.sorted().forEach { daysArr.put(it) }
+        val ytArr = JSONArray()
+        for (ch in config.youtubeChannels) {
+            ytArr.put(
+                JSONObject().apply {
+                    put("input", ch.input)
+                    put("channelId", ch.channelId)
+                    put("title", ch.title)
+                }
+            )
+        }
         val obj = JSONObject().apply {
             put("enabled", config.enabled)
             put("hour24", config.hour24.coerceIn(0, 23))
@@ -726,8 +757,33 @@ class FramePrefs(context: Context) {
             put("daysOfWeek", daysArr)
             put("speakBriefTiming", config.speakBriefTiming.name)
             put("label", config.label.ifBlank { "Morning Alarm" })
+            put("youtubeEnabled", config.youtubeEnabled)
+            put("youtubeChannels", ytArr)
         }
         prefs.edit { putString(KEY_ALARM_CONFIG, obj.toString()) }
+    }
+
+    fun loadWatchedYouTubeIds(): List<String> {
+        val raw = prefs.getString(KEY_WATCHED_YT_IDS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i).trim()
+                    if (id.isNotBlank()) add(id)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveWatchedYouTubeIds(ids: List<String>) {
+        val arr = JSONArray()
+        for (id in ids.distinct().takeLast(MAX_WATCHED_YT_IDS)) {
+            arr.put(id)
+        }
+        prefs.edit { putString(KEY_WATCHED_YT_IDS, arr.toString()) }
     }
 
     companion object {
@@ -776,6 +832,8 @@ class FramePrefs(context: Context) {
         private const val KEY_WEATHER_COLLAPSED = "weather_collapsed_v1"
         private const val KEY_DISMISSED_ALERT_KEYS = "dismissed_alert_keys_v1"
         private const val KEY_ALARM_CONFIG = "alarm_config_v1"
+        private const val KEY_WATCHED_YT_IDS = "watched_youtube_ids_v1"
+        private const val MAX_WATCHED_YT_IDS = 80
         private val KEY_REMINDERS = BuildConfig.REMINDERS_PREF_KEY
         private const val KEY_STARRED_IDS = "starred_photo_ids_v1"
         private val KEY_PENDING_REM_OPS = BuildConfig.PENDING_REM_OPS_KEY

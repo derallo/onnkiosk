@@ -1516,7 +1516,82 @@ class NernalRepository(private val cacheDir: File? = null) {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
     }
 
+    // -------------------------------------------------------------------------
+    // Morning YouTube Channels (Public Atom RSS — no API key required)
+    // -------------------------------------------------------------------------
+
+    suspend fun resolveYouTubeChannel(rawInput: String): Result<YouTubeChannelConfig> =
+        withContext(Dispatchers.IO) {
+            val clean = rawInput.trim()
+            if (clean.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Enter a YouTube @handle, URL, or UC... channel ID"))
+            }
+            var channelId = extractYouTubeChannelId(clean)
+            if (channelId == null) {
+                val url = normalizeYouTubeChannelUrl(clean)
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", YOUTUBE_BROWSER_UA)
+                    .header("Cookie", "CONSENT=YES+cb")
+                    .header("Accept-Language", "en-US,en;q=0.9")
+                    .build()
+                val html = runCatching {
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                        resp.body?.string().orEmpty()
+                    }
+                }.getOrElse { err ->
+                    return@withContext Result.failure(
+                        IllegalStateException("Couldn't look up channel (${err.message ?: "network error"})"),
+                    )
+                }
+                channelId = extractYouTubeChannelId(html)
+            }
+            if (channelId == null) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("Couldn't find a YouTube channel for \"$clean\". Try @handle, channel URL, or UC... ID."),
+                )
+            }
+            val rssResult = fetchSingleYouTubeFeed(channelId)
+            val title = rssResult.first.ifBlank { clean.removePrefix("https://").removePrefix("http://") }
+            Result.success(
+                YouTubeChannelConfig(
+                    input = clean,
+                    channelId = channelId,
+                    title = title,
+                )
+            )
+        }
+
+    suspend fun fetchYouTubeChannelVideos(channels: List<YouTubeChannelConfig>): List<YouTubeVideoItem> =
+        withContext(Dispatchers.IO) {
+            if (channels.isEmpty()) return@withContext emptyList()
+            coroutineScope {
+                channels.map { ch ->
+                    async {
+                        runCatching { fetchSingleYouTubeFeed(ch.channelId).second }
+                            .getOrDefault(emptyList())
+                    }
+                }.awaitAll().flatten().distinctBy { it.videoId }
+            }
+        }
+
+    private fun fetchSingleYouTubeFeed(channelId: String): Pair<String, List<YouTubeVideoItem>> {
+        val rssUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=$channelId"
+        val req = Request.Builder()
+            .url(rssUrl)
+            .header("User-Agent", YOUTUBE_BROWSER_UA)
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return "" to emptyList()
+            val xml = resp.body?.string().orEmpty()
+            return parseYouTubeRssFeed(xml)
+        }
+    }
+
     internal companion object {
+        const val YOUTUBE_BROWSER_UA =
+            "Mozilla/5.0 (Linux; Android 13; Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         const val PI_SOURCE_ID = "pi"
         const val PICKER_ALBUM_MARKER = "picker"

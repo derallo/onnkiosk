@@ -96,6 +96,7 @@ import com.nernal.frame.ui.SettingsDialog
 import com.nernal.frame.ui.UserGuideDialog
 import com.nernal.frame.ui.VoiceSubtitlesOverlay
 import com.nernal.frame.ui.WeatherDetailDialog
+import com.nernal.frame.ui.YouTubeAlarmOverlay
 import com.nernal.frame.ui.exitAppToHome
 import com.nernal.frame.ui.openDeviceWifiSettings
 import java.time.ZoneId
@@ -245,6 +246,8 @@ private fun NernalFrameRoot(
     }
 
     val hasOverlayOrBackTarget = state.activeAlarmRinging ||
+        state.activeYouTubeVideo != null ||
+        state.youtubeLoading ||
         state.isDimmed ||
         state.voiceState != VoiceAssistantState.IDLE ||
         state.quickAnswerCard != null ||
@@ -265,6 +268,7 @@ private fun NernalFrameRoot(
     BackHandler(enabled = BuildConfig.IS_NERNAL_FAMILY_BUILD || hasOverlayOrBackTarget) {
         when {
             state.activeAlarmRinging -> viewModel.dismissActiveAlarm()
+            state.activeYouTubeVideo != null || state.youtubeLoading -> viewModel.dismissYouTubeVideo()
             state.isDimmed -> viewModel.setDimmed(false)
             state.voiceState != VoiceAssistantState.IDLE -> viewModel.closeVoiceSession()
             state.quickAnswerCard != null -> viewModel.dismissQuickAnswerCard()
@@ -542,6 +546,9 @@ private fun NernalFrameRoot(
                     viewModel.setShowSettingsDialog(false)
                     viewModel.triggerAlarmNow(isTest = true)
                 },
+                onAddYouTubeChannel = viewModel::addYouTubeChannel,
+                onRemoveYouTubeChannel = viewModel::removeYouTubeChannel,
+                onPlayRandomYouTubeNow = { viewModel.playRandomMorningVideo(fallbackToChimeOnFailure = false) },
                 onPiSyncEnabledChange = viewModel::setPiSyncEnabled,
                 onOpenPiSync = {
                     viewModel.setShowSettingsDialog(false)
@@ -963,6 +970,15 @@ private fun NernalFrameRoot(
                 speakBriefOnDismiss = state.canSpeakAloud && state.alarmConfig.speakBriefTiming == AlarmBriefTiming.ON_DISMISS,
                 onSnooze = { viewModel.snoozeActiveAlarm(5) },
                 onDismiss = viewModel::dismissActiveAlarm,
+            )
+        }
+
+        if (state.activeYouTubeVideo != null || state.youtubeLoading) {
+            YouTubeAlarmOverlay(
+                video = state.activeYouTubeVideo,
+                isLoading = state.youtubeLoading,
+                onNextVideo = viewModel::playNextMorningVideo,
+                onClose = viewModel::dismissYouTubeVideo,
             )
         }
     }

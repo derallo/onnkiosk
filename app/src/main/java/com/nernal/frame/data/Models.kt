@@ -69,6 +69,26 @@ enum class AlarmBriefTiming(val label: String) {
     OFF("Chime Only"),
 }
 
+data class YouTubeChannelConfig(
+    val input: String,
+    val channelId: String,
+    val title: String = "",
+) {
+    val displayTitle: String
+        get() = title.ifBlank { input.ifBlank { channelId } }
+}
+
+data class YouTubeVideoItem(
+    val videoId: String,
+    val title: String,
+    val channelTitle: String,
+    val publishedAt: String = "",
+    val isShort: Boolean = false,
+) {
+    val watchUrl: String
+        get() = "https://m.youtube.com/watch?v=$videoId"
+}
+
 data class AlarmConfig(
     val enabled: Boolean = false,
     val hour24: Int = 7,
@@ -76,6 +96,8 @@ data class AlarmConfig(
     val daysOfWeek: Set<Int> = setOf(1, 2, 3, 4, 5, 6, 7),
     val speakBriefTiming: AlarmBriefTiming = AlarmBriefTiming.ON_DISMISS,
     val label: String = "Morning Alarm",
+    val youtubeEnabled: Boolean = false,
+    val youtubeChannels: List<YouTubeChannelConfig> = emptyList(),
 ) {
     val formattedTime: String
         get() {
@@ -105,6 +127,113 @@ data class AlarmConfig(
         }
         return formattedTime
     }
+
+    val usesYouTubeVideo: Boolean
+        get() = youtubeEnabled && youtubeChannels.isNotEmpty()
+}
+
+private val YOUTUBE_CHANNEL_ID_DIRECT_RE = Regex("^UC[A-Za-z0-9_-]{22}$")
+private val YOUTUBE_CHANNEL_ID_EMBEDDED_RE = Regex(
+    """(?:channel_id=|/channel/|"externalId"\s*:\s*"|"browseId"\s*:\s*")(UC[A-Za-z0-9_-]{22})""",
+)
+private val XML_TITLE_RE = Regex("""<title>([\s\S]*?)</title>""")
+private val XML_VIDEO_ID_RE = Regex("""<yt:videoId>([A-Za-z0-9_-]{11})</yt:videoId>""")
+private val XML_AUTHOR_NAME_RE = Regex("""<author>[\s\S]*?<name>([\s\S]*?)</name>[\s\S]*?</author>""")
+private val XML_PUBLISHED_RE = Regex("""<published>([^<]+)</published>""")
+private val XML_LINK_HREF_RE = Regex("""<link\b[^>]*href="([^"]+)"""")
+private val XML_NUMERIC_ENTITY_RE = Regex("""&#(x?[0-9A-Fa-f]+);""")
+
+fun decodeXmlEntities(raw: String): String {
+    if (!raw.contains('&')) return raw
+    val numericDecoded = XML_NUMERIC_ENTITY_RE.replace(raw) { m ->
+        val token = m.groupValues[1]
+        val code = if (token.startsWith("x", ignoreCase = true)) {
+            token.drop(1).toIntOrNull(16)
+        } else {
+            token.toIntOrNull(10)
+        }
+        if (code != null && code in 1..0x10FFFF) String(Character.toChars(code)) else m.value
+    }
+    return numericDecoded
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+fun extractYouTubeChannelId(rawText: String): String? {
+    val trimmed = rawText.trim()
+    if (YOUTUBE_CHANNEL_ID_DIRECT_RE.matches(trimmed)) return trimmed
+    return YOUTUBE_CHANNEL_ID_EMBEDDED_RE.find(trimmed)?.groupValues?.getOrNull(1)
+}
+
+fun normalizeYouTubeChannelUrl(rawInput: String): String {
+    val clean = rawInput.trim()
+    if (clean.startsWith("http://", ignoreCase = true) || clean.startsWith("https://", ignoreCase = true)) {
+        return clean
+    }
+    val lower = clean.lowercase(java.util.Locale.US)
+    if (lower.startsWith("youtube.com/") || lower.startsWith("www.youtube.com/") || lower.startsWith("m.youtube.com/")) {
+        return "https://$clean"
+    }
+    val handle = clean.removePrefix("@").trim()
+    return "https://www.youtube.com/@$handle"
+}
+
+fun parseYouTubeRssFeed(xml: String): Pair<String, List<YouTubeVideoItem>> {
+    val firstEntryIdx = xml.indexOf("<entry>")
+    val header = if (firstEntryIdx >= 0) xml.substring(0, firstEntryIdx) else xml
+    val channelTitle = XML_TITLE_RE.find(header)?.groupValues?.getOrNull(1)
+        ?.let { decodeXmlEntities(it).trim() }
+        .orEmpty()
+    if (firstEntryIdx < 0) return channelTitle to emptyList()
+
+    val entries = xml.substring(firstEntryIdx).split("<entry>").drop(1)
+    val videos = buildList(entries.size) {
+        for (block in entries) {
+            val videoId = XML_VIDEO_ID_RE.find(block)?.groupValues?.getOrNull(1) ?: continue
+            val title = XML_TITLE_RE.find(block)?.groupValues?.getOrNull(1)
+                ?.let { decodeXmlEntities(it).trim() }
+                .orEmpty()
+            val author = XML_AUTHOR_NAME_RE.find(block)?.groupValues?.getOrNull(1)
+                ?.let { decodeXmlEntities(it).trim() }
+                .orEmpty()
+                .ifBlank { channelTitle }
+            val published = XML_PUBLISHED_RE.find(block)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            val linkHref = XML_LINK_HREF_RE.find(block)?.groupValues?.getOrNull(1).orEmpty()
+            add(
+                YouTubeVideoItem(
+                    videoId = videoId,
+                    title = title.ifBlank { "YouTube Video" },
+                    channelTitle = author,
+                    publishedAt = published,
+                    isShort = linkHref.contains("/shorts/", ignoreCase = true),
+                )
+            )
+        }
+    }
+    return channelTitle to videos
+}
+
+fun selectRandomUnwatchedVideo(
+    pool: List<YouTubeVideoItem>,
+    watchedIds: Collection<String>,
+    excludeVideoId: String? = null,
+    random: kotlin.random.Random = kotlin.random.Random.Default,
+): YouTubeVideoItem? {
+    if (pool.isEmpty()) return null
+    val deduped = pool.distinctBy { it.videoId }
+    // Prefer full-length videos over Shorts when available.
+    val preferred = deduped.filter { !it.isShort }.ifEmpty { deduped }
+    val watchedSet = watchedIds.toSet()
+    val unwatched = preferred.filter { it.videoId !in watchedSet && it.videoId != excludeVideoId }
+    val candidates = when {
+        unwatched.isNotEmpty() -> unwatched
+        excludeVideoId != null -> preferred.filter { it.videoId != excludeVideoId }.ifEmpty { preferred }
+        else -> preferred
+    }
+    return candidates[random.nextInt(candidates.size)]
 }
 
 data class WeatherData(

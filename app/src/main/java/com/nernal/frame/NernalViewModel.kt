@@ -44,7 +44,9 @@ import com.nernal.frame.data.VoiceAssistantState
 import com.nernal.frame.data.VoiceContextSnapshot
 import com.nernal.frame.data.WeatherAlert
 import com.nernal.frame.data.WeatherData
+import com.nernal.frame.data.YouTubeVideoItem
 import com.nernal.frame.data.isEventWithinReminderWindow
+import com.nernal.frame.data.selectRandomUnwatchedVideo
 import com.nernal.frame.data.shouldAutoCloseEventAlert
 import com.nernal.frame.data.sortReminders
 import com.nernal.frame.hardware.CameraMotionController
@@ -112,6 +114,10 @@ data class NernalUiState(
     val alarmConfig: AlarmConfig = AlarmConfig(),
     val activeAlarmRinging: Boolean = false,
     val alarmSnoozeUntilMs: Long? = null,
+    val activeYouTubeVideo: YouTubeVideoItem? = null,
+    val youtubeLoading: Boolean = false,
+    val youtubeChannelResolving: Boolean = false,
+    val youtubeStatusMessage: String? = null,
     val showRadarModal: Boolean = false,
     val radarData: RadarData? = null,
     val radarLoading: Boolean = false,
@@ -237,7 +243,11 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
     private var voiceErrorClearJob: Job? = null
     private var alarmChimeJob: Job? = null
     private var alarmSnoozeJob: Job? = null
+    private var youtubeLoadJob: Job? = null
     private var lastFiredAlarmKey: String? = null
+    private var youtubePool: List<YouTubeVideoItem> = emptyList()
+    private var youtubePoolFetchedAtMs: Long = 0L
+    private var watchedYouTubeIds: MutableList<String> = mutableListOf()
     private var pendingUndoDeleteItem: ReminderItem? = null
     private var consecutivePhotoFailures = 0
 
@@ -264,6 +274,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
         val audibleAlertsPref = prefs.loadAudibleEventAlertsEnabled()
         val savedGeminiKey = prefs.loadGeminiApiKey()
         val localMemories = prefs.loadLocalMemoryEntries()
+        watchedYouTubeIds.addAll(prefs.loadWatchedYouTubeIds())
 
         _uiState.update {
             it.copy(
@@ -750,6 +761,17 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
         setDimmed(false)
         alarmChimeJob?.cancel()
         alarmSnoozeJob?.cancel()
+
+        val config = _uiState.value.alarmConfig
+        if (config.usesYouTubeVideo) {
+            _uiState.update { it.copy(activeAlarmRinging = false, alarmSnoozeUntilMs = null) }
+            playRandomMorningVideo(fallbackToChimeOnFailure = true, isTestFallback = isTest)
+            return
+        }
+        ringStandardAlarm(isTest = isTest)
+    }
+
+    private fun ringStandardAlarm(isTest: Boolean = false) {
         _uiState.update { it.copy(activeAlarmRinging = true, alarmSnoozeUntilMs = null) }
 
         val config = _uiState.value.alarmConfig
@@ -771,6 +793,149 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
                     delay(2_600L)
                 }
             }
+        }
+    }
+
+    fun addYouTubeChannel(rawInput: String) {
+        val clean = rawInput.trim()
+        if (clean.isBlank() || _uiState.value.youtubeChannelResolving) return
+        _uiState.update { it.copy(youtubeChannelResolving = true, youtubeStatusMessage = null) }
+        viewModelScope.launch {
+            val result = repo.resolveYouTubeChannel(clean)
+            result.fold(
+                onSuccess = { channel ->
+                    val current = _uiState.value.alarmConfig
+                    if (current.youtubeChannels.any { it.channelId == channel.channelId }) {
+                        _uiState.update {
+                            it.copy(
+                                youtubeChannelResolving = false,
+                                youtubeStatusMessage = "${channel.displayTitle} is already in your list.",
+                            )
+                        }
+                        return@fold
+                    }
+                    val updated = current.copy(
+                        youtubeEnabled = true,
+                        youtubeChannels = current.youtubeChannels + channel,
+                    )
+                    youtubePool = emptyList()
+                    youtubePoolFetchedAtMs = 0L
+                    updateAlarmConfig(updated)
+                    _uiState.update {
+                        it.copy(
+                            youtubeChannelResolving = false,
+                            youtubeStatusMessage = "Added ${channel.displayTitle}",
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            youtubeChannelResolving = false,
+                            youtubeStatusMessage = err.message ?: "Couldn't resolve YouTube channel.",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun removeYouTubeChannel(channelId: String) {
+        val current = _uiState.value.alarmConfig
+        val nextChannels = current.youtubeChannels.filterNot { it.channelId == channelId }
+        youtubePool = emptyList()
+        youtubePoolFetchedAtMs = 0L
+        updateAlarmConfig(
+            current.copy(
+                youtubeChannels = nextChannels,
+                youtubeEnabled = if (nextChannels.isEmpty()) false else current.youtubeEnabled,
+            )
+        )
+        _uiState.update { it.copy(youtubeStatusMessage = null) }
+    }
+
+    fun playRandomMorningVideo(
+        fallbackToChimeOnFailure: Boolean = false,
+        isTestFallback: Boolean = false,
+    ) {
+        val channels = _uiState.value.alarmConfig.youtubeChannels
+        if (channels.isEmpty()) {
+            _uiState.update { it.copy(youtubeStatusMessage = "Add at least one YouTube channel first.") }
+            if (fallbackToChimeOnFailure) ringStandardAlarm(isTest = isTestFallback)
+            return
+        }
+        touchUserActivity()
+        setDimmed(false)
+        alarmChimeJob?.cancel()
+        voiceController?.stopSpeaking()
+        youtubeLoadJob?.cancel()
+        _uiState.update {
+            it.copy(
+                showSettingsDialog = false,
+                youtubeLoading = true,
+                youtubeStatusMessage = null,
+            )
+        }
+        youtubeLoadJob = viewModelScope.launch {
+            val stale = youtubePool.isEmpty() ||
+                (System.currentTimeMillis() - youtubePoolFetchedAtMs > YOUTUBE_POOL_TTL_MS)
+            val pool = if (stale) {
+                repo.fetchYouTubeChannelVideos(channels).also {
+                    if (it.isNotEmpty()) {
+                        youtubePool = it
+                        youtubePoolFetchedAtMs = System.currentTimeMillis()
+                    }
+                }
+            } else {
+                youtubePool
+            }
+
+            val currentVideoId = _uiState.value.activeYouTubeVideo?.videoId
+            val picked = selectRandomUnwatchedVideo(
+                pool = pool,
+                watchedIds = watchedYouTubeIds,
+                excludeVideoId = currentVideoId,
+            )
+            if (picked == null) {
+                _uiState.update {
+                    it.copy(
+                        youtubeLoading = false,
+                        youtubeStatusMessage = "No videos found from your channels right now.",
+                    )
+                }
+                if (fallbackToChimeOnFailure) {
+                    ringStandardAlarm(isTest = isTestFallback)
+                }
+                return@launch
+            }
+
+            watchedYouTubeIds.remove(picked.videoId)
+            watchedYouTubeIds.add(picked.videoId)
+            if (watchedYouTubeIds.size > 80) {
+                watchedYouTubeIds = watchedYouTubeIds.takeLast(80).toMutableList()
+            }
+            prefs.saveWatchedYouTubeIds(watchedYouTubeIds)
+            _uiState.update {
+                it.copy(
+                    activeYouTubeVideo = picked,
+                    youtubeLoading = false,
+                )
+            }
+        }
+    }
+
+    fun playNextMorningVideo() {
+        playRandomMorningVideo(fallbackToChimeOnFailure = false)
+    }
+
+    fun dismissYouTubeVideo() {
+        youtubeLoadJob?.cancel()
+        touchUserActivity()
+        _uiState.update {
+            it.copy(
+                activeYouTubeVideo = null,
+                youtubeLoading = false,
+            )
         }
     }
 
@@ -2009,6 +2174,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
                 val paused = !state.autoAdvance || state.isDimmed || state.showRadarModal ||
                     state.showAccountDialog || state.showSettingsDialog || state.showPiSyncDialog ||
                     state.showMemoryDialog || state.showInAppAuthWebView || state.selectedWeatherDayIso != null ||
+                    state.activeYouTubeVideo != null || state.youtubeLoading ||
                     state.activePhotos.size <= 1
                 if (paused) {
                     delay(2_500L)
@@ -2023,6 +2189,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
                 val stillActive = latest.autoAdvance && !latest.isDimmed && !latest.showRadarModal &&
                     !latest.showAccountDialog && !latest.showSettingsDialog && !latest.showPiSyncDialog &&
                     !latest.showMemoryDialog && !latest.showInAppAuthWebView && latest.selectedWeatherDayIso == null &&
+                    latest.activeYouTubeVideo == null && !latest.youtubeLoading &&
                     latest.activePhotos.size > 1
                 if (stillActive && System.currentTimeMillis() - lastManualNavMs >= targetMs) {
                     stepPhoto(delta = 1, manual = false)
@@ -3092,6 +3259,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
         const val GOOGLE_SYNC_INTERVAL_MS = 60_000L
         const val GOOGLE_SYNC_DIMMED_INTERVAL_MS = 5 * 60_000L
         const val PHOTOS_URL_REFRESH_MS = 45 * 60_000L
+        const val YOUTUBE_POOL_TTL_MS = 30 * 60_000L
         const val ROTATION_WINDOW_SIZE = 400
 
         val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm", Locale.US)

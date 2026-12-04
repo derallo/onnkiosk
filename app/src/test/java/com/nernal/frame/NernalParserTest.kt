@@ -848,4 +848,73 @@ class NernalParserTest {
         val fridayOnly = com.nernal.frame.data.AlarmConfig(enabled = true, hour24 = 6, minute = 30, daysOfWeek = setOf(5))
         assertEquals("Fri · 6:30 AM", fridayOnly.nextOccurrenceLabel(wedEvening))
     }
+
+    @Test
+    fun youtubeChannelExtractionAndUrlNormalization() {
+        val sampleId = "UCHnyfMqiRRG1u-2MsSQLbXA"
+        assertEquals(sampleId, com.nernal.frame.data.extractYouTubeChannelId(sampleId))
+        assertEquals(sampleId, com.nernal.frame.data.extractYouTubeChannelId("https://www.youtube.com/channel/$sampleId/videos"))
+        assertEquals(sampleId, com.nernal.frame.data.extractYouTubeChannelId("""{"externalId":"$sampleId"}"""))
+        assertEquals(sampleId, com.nernal.frame.data.extractYouTubeChannelId("https://www.youtube.com/feeds/videos.xml?channel_id=$sampleId"))
+        assertNull(com.nernal.frame.data.extractYouTubeChannelId("@Veritasium"))
+
+        assertEquals("https://www.youtube.com/@Veritasium", com.nernal.frame.data.normalizeYouTubeChannelUrl("@Veritasium"))
+        assertEquals("https://www.youtube.com/@Veritasium", com.nernal.frame.data.normalizeYouTubeChannelUrl("Veritasium"))
+        assertEquals("https://youtube.com/@Veritasium", com.nernal.frame.data.normalizeYouTubeChannelUrl("youtube.com/@Veritasium"))
+    }
+
+    @Test
+    fun parseYouTubeRssFeedAndSelectRandomUnwatched() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+              <title>Science &amp; Tech</title>
+              <entry>
+                <yt:videoId>short123456</yt:videoId>
+                <title>Quick Short</title>
+                <link rel="alternate" href="https://www.youtube.com/shorts/short123456"/>
+                <author><name>Science &amp; Tech</name></author>
+                <published>2026-12-04T10:00:00+00:00</published>
+              </entry>
+              <entry>
+                <yt:videoId>fullVid0001</yt:videoId>
+                <title>Deep Dive &quot;Part 1&quot;</title>
+                <link rel="alternate" href="https://www.youtube.com/watch?v=fullVid0001"/>
+                <author><name>Science &amp; Tech</name></author>
+                <published>2026-12-03T10:00:00+00:00</published>
+              </entry>
+              <entry>
+                <yt:videoId>fullVid0002</yt:videoId>
+                <title>Deep Dive Part 2</title>
+                <link rel="alternate" href="https://www.youtube.com/watch?v=fullVid0002"/>
+                <author><name>Science &amp; Tech</name></author>
+                <published>2026-12-02T10:00:00+00:00</published>
+              </entry>
+            </feed>
+        """.trimIndent()
+
+        val (channelTitle, videos) = com.nernal.frame.data.parseYouTubeRssFeed(xml)
+        assertEquals("Science & Tech", channelTitle)
+        assertEquals(3, videos.size)
+        assertTrue(videos[0].isShort)
+        org.junit.Assert.assertFalse(videos[1].isShort)
+        assertEquals("Deep Dive \"Part 1\"", videos[1].title)
+
+        // Prefers non-Shorts and skips watched video IDs.
+        val picked = com.nernal.frame.data.selectRandomUnwatchedVideo(
+            pool = videos,
+            watchedIds = listOf("fullVid0001"),
+            random = kotlin.random.Random(42),
+        )
+        assertEquals("fullVid0002", picked?.videoId)
+
+        // When all full-length videos are watched, cycles back while avoiding current video.
+        val recycled = com.nernal.frame.data.selectRandomUnwatchedVideo(
+            pool = videos,
+            watchedIds = listOf("fullVid0001", "fullVid0002"),
+            excludeVideoId = "fullVid0002",
+            random = kotlin.random.Random(42),
+        )
+        assertEquals("fullVid0001", recycled?.videoId)
+    }
 }

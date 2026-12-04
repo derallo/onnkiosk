@@ -2,6 +2,9 @@
 -keep class com.nernal.frame.MainActivity { *; }
 -keep class com.nernal.frame.BootReceiver { *; }
 -keep class com.nernal.frame.NernalViewModel { <init>(android.app.Application); }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
 
 # OkHttp / Conscrypt / JSR305 optional annotations not bundled on Android
 -dontwarn okhttp3.**

@@ -1493,7 +1493,10 @@ fun DimOverlay(
                                 )
                                 val subtitle = buildString {
                                     if (alarmConfig.label.isNotBlank()) append(alarmConfig.label)
-                                    if (alarmConfig.speakBriefTiming != AlarmBriefTiming.OFF) {
+                                    if (alarmConfig.usesYouTubeVideo) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append("Random YouTube (${alarmConfig.youtubeChannels.size} ch)")
+                                    } else if (alarmConfig.speakBriefTiming != AlarmBriefTiming.OFF) {
                                         if (isNotEmpty()) append(" · ")
                                         append("Daily Brief ${alarmConfig.speakBriefTiming.label.lowercase()}")
                                     }
@@ -1546,6 +1549,9 @@ fun SettingsDialog(
     onTestAudio: () -> Unit = {},
     onUpdateAlarmConfig: (AlarmConfig) -> Unit = {},
     onTestAlarm: () -> Unit = {},
+    onAddYouTubeChannel: (String) -> Unit = {},
+    onRemoveYouTubeChannel: (String) -> Unit = {},
+    onPlayRandomYouTubeNow: () -> Unit = {},
     onPiSyncEnabledChange: (Boolean) -> Unit = {},
     onOpenPiSync: () -> Unit = {},
     onCalendarViewModeChange: (CalendarViewMode) -> Unit = {},
@@ -2258,11 +2264,16 @@ fun SettingsDialog(
                 if (state.capabilities.hasAudioOutput) {
                     HorizontalDivider(color = NernalColors.BorderSubtle)
 
-                    // Morning Alarm & Daily Brief
+                    // Morning Alarm, Daily Brief & YouTube Video
                     MorningAlarmSettingsSection(
                         alarmConfig = state.alarmConfig,
+                        youtubeResolving = state.youtubeChannelResolving,
+                        youtubeStatusMessage = state.youtubeStatusMessage,
                         onUpdateAlarmConfig = onUpdateAlarmConfig,
                         onTestAlarm = onTestAlarm,
+                        onAddYouTubeChannel = onAddYouTubeChannel,
+                        onRemoveYouTubeChannel = onRemoveYouTubeChannel,
+                        onPlayRandomYouTubeNow = onPlayRandomYouTubeNow,
                     )
                 }
 
@@ -3332,9 +3343,23 @@ private fun HardwareBadgeChip(label: String, available: Boolean) {
 @Composable
 private fun MorningAlarmSettingsSection(
     alarmConfig: AlarmConfig,
+    youtubeResolving: Boolean,
+    youtubeStatusMessage: String?,
     onUpdateAlarmConfig: (AlarmConfig) -> Unit,
     onTestAlarm: () -> Unit,
+    onAddYouTubeChannel: (String) -> Unit,
+    onRemoveYouTubeChannel: (String) -> Unit,
+    onPlayRandomYouTubeNow: () -> Unit,
 ) {
+    var channelDraft by remember { mutableStateOf("") }
+    var lastChannelCount by remember { mutableStateOf(alarmConfig.youtubeChannels.size) }
+    LaunchedEffect(alarmConfig.youtubeChannels.size) {
+        if (alarmConfig.youtubeChannels.size > lastChannelCount) {
+            channelDraft = ""
+        }
+        lastChannelCount = alarmConfig.youtubeChannels.size
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -3354,13 +3379,17 @@ private fun MorningAlarmSettingsSection(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Morning Alarm & Daily Brief",
+                        text = "Morning Alarm & Video Wake",
                         color = NernalColors.Ink,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Wakes Night Mode at ${alarmConfig.formattedTime} and reads your weather & day",
+                        text = if (alarmConfig.usesYouTubeVideo) {
+                            "Wakes at ${alarmConfig.formattedTime} and auto-plays a random YouTube video fullscreen"
+                        } else {
+                            "Wakes Night Mode at ${alarmConfig.formattedTime} and reads your weather & day"
+                        },
                         color = NernalColors.InkMuted,
                         fontSize = 12.sp,
                     )
@@ -3428,7 +3457,12 @@ private fun MorningAlarmSettingsSection(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.height(48.dp),
             ) {
-                Text("Test Alarm", color = NernalColors.Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (alarmConfig.usesYouTubeVideo) "Test Video Alarm" else "Test Alarm",
+                    color = NernalColors.Gold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
 
@@ -3453,24 +3487,186 @@ private fun MorningAlarmSettingsSection(
             }
         }
 
-        // Daily Brief timing
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "Morning Daily Brief",
-                color = NernalColors.InkMuted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Morning YouTube Video (in-app fullscreen browser, random unwatched video from channels)
+        Surface(
+            color = NernalColors.CardInner,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, NernalColors.Border),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                for (timing in AlarmBriefTiming.entries) {
-                    SettingChip(
-                        label = timing.label,
-                        selected = alarmConfig.speakBriefTiming == timing,
-                        onClick = { onUpdateAlarmConfig(alarmConfig.copy(speakBriefTiming = timing)) },
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = NernalColors.Gold,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Wake with Random YouTube Video",
+                                color = NernalColors.Ink,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Plays a fresh fullscreen video in-app from your channels (falls back to chime if offline)",
+                                color = NernalColors.InkMuted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = alarmConfig.youtubeEnabled,
+                        onCheckedChange = { onUpdateAlarmConfig(alarmConfig.copy(youtubeEnabled = it)) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = NernalColors.Bg,
+                            checkedTrackColor = NernalColors.Gold,
+                            uncheckedThumbColor = NernalColors.InkMuted,
+                            uncheckedTrackColor = NernalColors.CardSubtle,
+                        ),
                     )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = channelDraft,
+                        onValueChange = { channelDraft = it },
+                        singleLine = true,
+                        enabled = !youtubeResolving,
+                        placeholder = {
+                            Text(
+                                text = "@Channel, YouTube URL, or UC… ID",
+                                color = NernalColors.InkMuted,
+                                fontSize = 13.sp,
+                            )
+                        },
+                        textStyle = TextStyle(color = NernalColors.Ink, fontSize = 13.sp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NernalColors.Gold,
+                            unfocusedBorderColor = NernalColors.Border,
+                            cursorColor = NernalColors.Gold,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = { onAddYouTubeChannel(channelDraft) },
+                        enabled = !youtubeResolving && channelDraft.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = NernalColors.Gold),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        if (youtubeResolving) {
+                            CircularProgressIndicator(
+                                color = NernalColors.Bg,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Text("Add", color = NernalColors.Bg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (alarmConfig.youtubeChannels.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = onPlayRandomYouTubeNow,
+                            border = BorderStroke(1.dp, NernalColors.Gold.copy(alpha = 0.6f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(48.dp),
+                        ) {
+                            Text("Play Now", color = NernalColors.Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (!youtubeStatusMessage.isNullOrBlank()) {
+                    Text(
+                        text = youtubeStatusMessage,
+                        color = if (youtubeStatusMessage.startsWith("Added ")) NernalColors.Gold else NernalColors.Rose,
+                        fontSize = 12.sp,
+                    )
+                }
+
+                if (alarmConfig.youtubeChannels.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (ch in alarmConfig.youtubeChannels) {
+                            Surface(
+                                color = NernalColors.Card,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, NernalColors.Border),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = ch.displayTitle,
+                                        color = NernalColors.Ink,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    IconButton(
+                                        onClick = { onRemoveYouTubeChannel(ch.channelId) },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remove ${ch.displayTitle}",
+                                            tint = NernalColors.InkMuted,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Daily Brief timing (used when YouTube alarm video is off)
+        if (!alarmConfig.usesYouTubeVideo) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Morning Daily Brief",
+                    color = NernalColors.InkMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (timing in AlarmBriefTiming.entries) {
+                        SettingChip(
+                            label = timing.label,
+                            selected = alarmConfig.speakBriefTiming == timing,
+                            onClick = { onUpdateAlarmConfig(alarmConfig.copy(speakBriefTiming = timing)) },
+                        )
+                    }
                 }
             }
         }
