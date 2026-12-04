@@ -413,20 +413,20 @@ class GoogleAuthManager(
                     val clientSecret = prefs.loadOAuthClientSecret().trim()
                     require(clientId.isNotBlank()) { "Missing OAuth Client ID" }
 
+                    // If a duplicate/late callback arrives after the first exchange already succeeded,
+                    // return the saved tokens/profile instead of flashing a false error.
+                    val existingTokens = prefs.loadGoogleTokens()
+                    val existingProfile = prefs.loadAccountProfile()
+                    if (session == null && existingTokens != null && existingProfile != null && !existingTokens.isExpiredOrExpiringSoon()) {
+                        return@runCatching existingTokens to existingProfile
+                    }
+
                     val parsed = extractAuthCodeAndState(rawCodeOrUrl)
                     if (!parsed.error.isNullOrBlank()) {
                         error("Google sign-in declined: ${parsed.error}")
                     }
                     val code = parsed.code?.takeIf { it.isNotBlank() }
                         ?: error("Could not find an authorization code in that input.")
-
-                    // If a duplicate callback arrives after the first exchange already succeeded,
-                    // return the saved tokens/profile instead of failing with "Malformed auth code."
-                    val existingTokens = prefs.loadGoogleTokens()
-                    val existingProfile = prefs.loadAccountProfile()
-                    if (activeSession == null && existingTokens != null && existingProfile != null && !existingTokens.isExpiredOrExpiringSoon()) {
-                        return@runCatching existingTokens to existingProfile
-                    }
 
                     val expectedState = session?.state ?: prefs.loadPendingOAuthState()
                     val hasCallbackParams = rawCodeOrUrl.contains("?") ||
@@ -499,6 +499,12 @@ class GoogleAuthManager(
         tokenMutex.withLock {
             withContext(Dispatchers.IO) {
                 runCatching {
+                    val session = activeSession
+                    val existingYt = prefs.loadYouTubeTokens()
+                    if (session == null && existingYt != null && !existingYt.isExpiredOrExpiringSoon()) {
+                        return@runCatching existingYt
+                    }
+
                     val parsed = extractAuthCodeAndState(rawCodeOrUrl)
                     if (!parsed.error.isNullOrBlank()) {
                         error("Google YouTube sign-in cancelled or denied (${parsed.error}).")
@@ -506,7 +512,6 @@ class GoogleAuthManager(
                     val code = parsed.code?.takeIf { it.isNotBlank() }
                         ?: error("Could not find an authorization code in the callback.")
 
-                    val session = activeSession
                     val expectedState = session?.state ?: prefs.loadPendingOAuthState()
                     if (!parsed.state.isNullOrBlank() && !expectedState.isNullOrBlank() && parsed.state != expectedState) {
                         error("OAuth state mismatch. Please tap Import YouTube Subs again.")

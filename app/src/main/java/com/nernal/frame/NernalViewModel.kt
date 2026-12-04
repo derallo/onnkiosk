@@ -247,6 +247,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
     private var alarmChimeJob: Job? = null
     private var alarmSnoozeJob: Job? = null
     private var youtubeLoadJob: Job? = null
+    private var authErrorDebounceJob: Job? = null
     private var lastFiredAlarmKey: String? = null
     private var youtubePool: List<YouTubeVideoItem> = emptyList()
     private var youtubePoolFetchedAtMs: Long = 0L
@@ -921,6 +922,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
     private fun completeYouTubeSignIn(rawCodeOrUrl: String) {
         viewModelScope.launch {
             activeAuthIsYouTubeOnly = false
+            authErrorDebounceJob?.cancel()
             _uiState.update {
                 it.copy(
                     showInAppAuthWebView = false,
@@ -930,18 +932,29 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
             }
             authManager.exchangeCodeForYouTubeTokens(rawCodeOrUrl)
                 .onSuccess { tokens ->
+                    authErrorDebounceJob?.cancel()
                     _uiState.update { it.copy(activeAuthUrl = null, lanHelperUrl = null) }
                     bringAppToFront()
                     fetchAndApplyYouTubeSubscriptions(tokens.accessToken, allowAuthRetry = false)
                 }
                 .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            youtubeSubsLoading = false,
-                            youtubeStatusMessage = err.message ?: "YouTube sign-in failed",
-                        )
-                    }
                     bringAppToFront()
+                    val msg = err.message ?: "YouTube sign-in failed"
+                    authErrorDebounceJob?.cancel()
+                    authErrorDebounceJob = viewModelScope.launch {
+                        delay(1_500L)
+                        // Skip showing a stale error if subscriptions already succeeded via another callback.
+                        if (_uiState.value.youtubeSubscriptions.isEmpty()) {
+                            _uiState.update {
+                                it.copy(
+                                    youtubeSubsLoading = false,
+                                    youtubeStatusMessage = msg,
+                                )
+                            }
+                        } else {
+                            _uiState.update { it.copy(youtubeSubsLoading = false) }
+                        }
+                    }
                 }
         }
     }
@@ -1722,15 +1735,19 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         viewModelScope.launch {
+            authErrorDebounceJob?.cancel()
+            val wasAlreadySignedIn = _uiState.value.authState == GoogleAuthState.SIGNED_IN &&
+                _uiState.value.accountProfile != null
             _uiState.update {
                 it.copy(
-                    authState = GoogleAuthState.SIGNING_IN,
+                    authState = if (wasAlreadySignedIn) GoogleAuthState.SIGNED_IN else GoogleAuthState.SIGNING_IN,
                     authError = null,
                     showInAppAuthWebView = false,
                 )
             }
             authManager.exchangeCodeForTokens(rawCodeOrUrl)
                 .onSuccess { (_, profile) ->
+                    authErrorDebounceJob?.cancel()
                     _uiState.update {
                         it.copy(
                             authState = GoogleAuthState.SIGNED_IN,
@@ -1745,13 +1762,22 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
                     refreshGoogleMetadataAndSync(forcePhotoRefresh = true)
                 }
                 .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            authState = GoogleAuthState.ERROR,
-                            authError = err.message ?: "Google sign-in failed",
-                        )
-                    }
                     bringAppToFront()
+                    val msg = err.message ?: "Google sign-in failed"
+                    // Wait briefly before surfacing an auth error so a concurrent/succeeding callback cancels it.
+                    authErrorDebounceJob?.cancel()
+                    authErrorDebounceJob = viewModelScope.launch {
+                        delay(1_500L)
+                        val cur = _uiState.value
+                        if (cur.authState != GoogleAuthState.SIGNED_IN) {
+                            _uiState.update {
+                                it.copy(
+                                    authState = GoogleAuthState.ERROR,
+                                    authError = msg,
+                                )
+                            }
+                        }
+                    }
                 }
         }
     }

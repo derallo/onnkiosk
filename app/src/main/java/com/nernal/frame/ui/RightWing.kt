@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +48,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.HelpOutline
@@ -3385,6 +3388,7 @@ private fun MorningAlarmSettingsSection(
     onClearYouTubeChannels: () -> Unit,
 ) {
     var channelDraft by remember { mutableStateOf("") }
+    var channelsDropdownExpanded by remember { mutableStateOf(false) }
     var lastChannelCount by remember { mutableStateOf(alarmConfig.youtubeChannels.size) }
     LaunchedEffect(alarmConfig.youtubeChannels.size) {
         if (alarmConfig.youtubeChannels.size > lastChannelCount) {
@@ -3737,72 +3741,94 @@ private fun MorningAlarmSettingsSection(
                     }
                 }
 
-                if (youtubeSubscriptions.isNotEmpty()) {
-                    val activeIds = remember(alarmConfig.youtubeChannels) {
-                        alarmConfig.youtubeChannels.map { it.channelId }.toSet()
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "Tap subscriptions to include (${youtubeSubscriptions.count { it.channelId in activeIds }}/${youtubeSubscriptions.size} active):",
-                            color = NernalColors.InkMuted,
-                            fontSize = 11.sp,
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            for (sub in youtubeSubscriptions) {
-                                SettingChip(
-                                    label = sub.displayTitle,
-                                    selected = sub.channelId in activeIds,
-                                    onClick = { onToggleYouTubeSub(sub) },
+                val activeIds = remember(alarmConfig.youtubeChannels) {
+                    alarmConfig.youtubeChannels.map { it.channelId }.toSet()
+                }
+                val dropdownChannels = remember(youtubeSubscriptions, alarmConfig.youtubeChannels) {
+                    (youtubeSubscriptions + alarmConfig.youtubeChannels).distinctBy { it.channelId }
+                }
+                if (dropdownChannels.isNotEmpty()) {
+                    val activeCount = dropdownChannels.count { it.channelId in activeIds }
+                    Surface(
+                        color = NernalColors.Card,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, NernalColors.Border),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clickable { channelsDropdownExpanded = !channelsDropdownExpanded }
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (youtubeSubscriptions.isNotEmpty()) {
+                                        "YouTube Subscriptions ($activeCount / ${dropdownChannels.size} active)"
+                                    } else {
+                                        "Active YouTube Channels ($activeCount)"
+                                    },
+                                    color = NernalColors.Ink,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    imageVector = if (channelsDropdownExpanded) {
+                                        Icons.Rounded.ExpandLess
+                                    } else {
+                                        Icons.Rounded.ExpandMore
+                                    },
+                                    contentDescription = if (channelsDropdownExpanded) "Collapse channels" else "Expand channels",
+                                    tint = NernalColors.Gold,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
-                        }
-                    }
-                }
 
-                val subIds = remember(youtubeSubscriptions) {
-                    youtubeSubscriptions.map { it.channelId }.toSet()
-                }
-                val manualOrSavedChannels = remember(alarmConfig.youtubeChannels, subIds) {
-                    if (subIds.isEmpty()) alarmConfig.youtubeChannels
-                    else alarmConfig.youtubeChannels.filterNot { it.channelId in subIds }
-                }
-                if (manualOrSavedChannels.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for (ch in manualOrSavedChannels) {
-                            Surface(
-                                color = NernalColors.Card,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, NernalColors.Border),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            if (channelsDropdownExpanded) {
+                                HorizontalDivider(color = NernalColors.BorderSubtle)
+                                val subsScrollState = rememberScrollState()
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 260.dp)
+                                        .verticalScroll(subsScrollState)
+                                        .verticalScrollbar(subsScrollState)
+                                        .padding(vertical = 4.dp),
                                 ) {
-                                    Text(
-                                        text = ch.displayTitle,
-                                        color = NernalColors.Ink,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    IconButton(
-                                        onClick = { onRemoveYouTubeChannel(ch.channelId) },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Remove ${ch.displayTitle}",
-                                            tint = NernalColors.InkMuted,
-                                            modifier = Modifier.size(16.dp),
-                                        )
+                                    for (ch in dropdownChannels) {
+                                        val isActive = ch.channelId in activeIds
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onToggleYouTubeSub(ch) }
+                                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Checkbox(
+                                                checked = isActive,
+                                                onCheckedChange = { onToggleYouTubeSub(ch) },
+                                                colors = CheckboxDefaults.colors(
+                                                    checkedColor = NernalColors.Gold,
+                                                    uncheckedColor = NernalColors.InkMuted,
+                                                    checkmarkColor = NernalColors.Bg,
+                                                ),
+                                            )
+                                            Text(
+                                                text = ch.displayTitle,
+                                                color = if (isActive) NernalColors.Ink else NernalColors.InkMuted,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
                                     }
                                 }
                             }
