@@ -754,7 +754,12 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
             daysOfWeek = config.daysOfWeek.ifEmpty { setOf(1, 2, 3, 4, 5, 6, 7) },
         )
         val prev = _uiState.value.alarmConfig
-        if (prev.hour24 != normalized.hour24 || prev.minute != normalized.minute || !normalized.enabled) {
+        if (prev.hour24 != normalized.hour24 ||
+            prev.minute != normalized.minute ||
+            prev.daysOfWeek != normalized.daysOfWeek ||
+            prev.enabled != normalized.enabled ||
+            prev.youtubeEnabled != normalized.youtubeEnabled
+        ) {
             lastFiredAlarmKey = null
         }
         prefs.saveAlarmConfig(normalized)
@@ -1327,9 +1332,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
     private fun startClockLoop() {
         viewModelScope.launch {
             while (isActive) {
-                val nowMs = System.currentTimeMillis()
-                val delayMs = (60_000L - (nowMs % 60_000L)).coerceIn(500L, 60_000L)
-                delay(delayMs)
+                delay(5_000L)
                 updateClock()
             }
         }
@@ -1360,16 +1363,10 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
         }
         checkUpcomingEventReminders(now)
         val alarm = _uiState.value.alarmConfig
-        if (alarm.enabled &&
-            now.hour == alarm.hour24 &&
-            now.minute == alarm.minute &&
-            now.dayOfWeek.value in alarm.daysOfWeek
-        ) {
-            val fireKey = "$todayStr@${alarm.hour24}:${alarm.minute}"
-            if (lastFiredAlarmKey != fireKey) {
-                lastFiredAlarmKey = fireKey
-                triggerAlarmNow()
-            }
+        val fireKey = alarm.alarmFireKeyIfDue(now, lastFiredAlarmKey)
+        if (fireKey != null) {
+            lastFiredAlarmKey = fireKey
+            triggerAlarmNow()
         }
     }
 

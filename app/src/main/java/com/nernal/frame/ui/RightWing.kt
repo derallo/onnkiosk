@@ -3420,12 +3420,14 @@ private fun MorningAlarmSettingsSection(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = if (alarmConfig.usesYouTubeVideo) {
-                            "Wakes at ${alarmConfig.formattedTime} and auto-plays a random YouTube video fullscreen"
+                        text = if (!alarmConfig.enabled) {
+                            "Alarm is OFF — turn switch on to arm for ${alarmConfig.formattedTime}"
+                        } else if (alarmConfig.usesYouTubeVideo) {
+                            "Armed for ${alarmConfig.formattedTime} · auto-plays random YouTube fullscreen"
                         } else {
-                            "Wakes Night Mode at ${alarmConfig.formattedTime} and reads your weather & day"
+                            "Armed for ${alarmConfig.formattedTime} · wakes Night Mode & Daily Brief"
                         },
-                        color = NernalColors.InkMuted,
+                        color = if (alarmConfig.enabled) NernalColors.Gold else NernalColors.InkMuted,
                         fontSize = 12.sp,
                     )
                 }

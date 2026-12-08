@@ -172,6 +172,11 @@ fun YouTubeAlarmOverlay(
                                 return scheme != "http" && scheme != "https"
                             }
 
+                            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                                super.onPageCommitVisible(view, url)
+                                view?.evaluateJavascript(YOUTUBE_AUTOPLAY_FULLSCREEN_JS, null)
+                            }
+
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
                                 view?.evaluateJavascript(YOUTUBE_AUTOPLAY_FULLSCREEN_JS, null)
@@ -332,24 +337,43 @@ fun YouTubeAlarmOverlay(
 private const val YOUTUBE_AUTOPLAY_FULLSCREEN_JS = """
 (function() {
   try {
-    if (!document.getElementById('nernal-yt-fs')) {
-      var style = document.createElement('style');
-      style.id = 'nernal-yt-fs';
+    function ensureFullscreenStyle() {
+      var style = document.getElementById('nernal-yt-fs');
+      if (!style) {
+        style = document.createElement('style');
+        style.id = 'nernal-yt-fs';
+        (document.head || document.documentElement).appendChild(style);
+      }
       style.textContent =
-        'html, body { background: #000 !important; overflow: hidden !important; margin: 0 !important; padding: 0 !important; }' +
-        '#player-container-id, #player, .player-container, ytm-player, .html5-video-player {' +
+        'html, body, ytm-app { background: #000 !important; overflow: hidden !important; margin: 0 !important; padding: 0 !important; width: 100vw !important; height: 100vh !important; transform: none !important; contain: none !important; }' +
+        '#player-container-id, #player, .player-container, ytm-player, .html5-video-player, .html5-video-container {' +
         '  position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important;' +
         '  width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important;' +
         '  z-index: 2147483647 !important; background: #000 !important; margin: 0 !important; padding: 0 !important;' +
+        '  transform: none !important; contain: none !important; filter: none !important;' +
         '}' +
-        '.html5-video-container, video.video-stream, video {' +
+        'video.video-stream, video {' +
         '  position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important;' +
-        '  width: 100vw !important; height: 100vh !important; object-fit: contain !important; background: #000 !important;' +
+        '  width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important;' +
+        '  object-fit: contain !important; background: #000 !important; transform: none !important;' +
         '}' +
-        'ytm-mobile-topbar-renderer, .mobile-topbar-header, .watch-below-the-player, ytm-item-section-renderer {' +
+        'ytm-mobile-topbar-renderer, .mobile-topbar-header, .watch-below-the-player, ytm-item-section-renderer,' +
+        'ytm-single-column-watch-next-results-renderer, .related-chips-slot-wrapper, ytm-engagement-panel-section-list-renderer, .ytm-autonav-bar {' +
         '  display: none !important;' +
         '}';
-      (document.head || document.documentElement).appendChild(style);
+    }
+    ensureFullscreenStyle();
+
+    function snapVideoFullscreen(video) {
+      if (!video) return;
+      video.style.setProperty('position', 'fixed', 'important');
+      video.style.setProperty('top', '0px', 'important');
+      video.style.setProperty('left', '0px', 'important');
+      video.style.setProperty('width', '100vw', 'important');
+      video.style.setProperty('height', '100vh', 'important');
+      video.style.setProperty('object-fit', 'contain', 'important');
+      video.style.setProperty('transform', 'none', 'important');
+      video.style.setProperty('z-index', '2147483647', 'important');
     }
 
     var attempts = 0;
@@ -358,11 +382,15 @@ private const val YOUTUBE_AUTOPLAY_FULLSCREEN_JS = """
 
     function tick() {
       attempts++;
+      ensureFullscreenStyle();
       var video = document.querySelector('video');
       if (video) {
+        snapVideoFullscreen(video);
         if (boundVideo !== video) {
           boundVideo = video;
           endedSent = false;
+          video.addEventListener('loadedmetadata', function() { ensureFullscreenStyle(); snapVideoFullscreen(video); });
+          video.addEventListener('playing', function() { ensureFullscreenStyle(); snapVideoFullscreen(video); });
           video.addEventListener('ended', function() {
             var player = document.querySelector('.html5-video-player');
             var isAd = player && player.classList.contains('ad-showing');
@@ -392,8 +420,8 @@ private const val YOUTUBE_AUTOPLAY_FULLSCREEN_JS = """
           try { bigPlay.click(); } catch (e) {}
         }
       }
-      if (attempts < 30 && (!video || video.paused || video.muted)) {
-        setTimeout(tick, 500);
+      if (attempts < 40) {
+        setTimeout(tick, attempts < 15 ? 400 : 1000);
       }
     }
     tick();

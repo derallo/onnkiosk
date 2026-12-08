@@ -977,4 +977,36 @@ class NernalParserTest {
         org.junit.Assert.assertFalse(ytAuthUrl.contains("photospicker"))
         org.junit.Assert.assertFalse(ytAuthUrl.contains("drive.file"))
     }
+
+    @Test
+    fun alarmFireKeyIfDueSupportsCatchUpWindowAndDeduplication() {
+        val zone = ZoneId.of("America/New_York")
+        // Monday 2026-12-07 = dayOfWeek 1
+        val cfg = com.nernal.frame.data.AlarmConfig(
+            enabled = true,
+            hour24 = 18,
+            minute = 50,
+            daysOfWeek = setOf(1),
+        )
+        val before = java.time.ZonedDateTime.of(2026, 12, 7, 18, 49, 55, 0, zone)
+        assertNull(cfg.alarmFireKeyIfDue(before, null))
+
+        val exact = java.time.ZonedDateTime.of(2026, 12, 7, 18, 50, 12, 0, zone)
+        val key = cfg.alarmFireKeyIfDue(exact, null)
+        assertEquals("2026-12-07@18:50", key)
+
+        // Already fired today -> null
+        assertNull(cfg.alarmFireKeyIfDue(exact, key))
+
+        // Catch-up window +2 min still fires if not yet fired
+        val plusTwo = java.time.ZonedDateTime.of(2026, 12, 7, 18, 52, 0, 0, zone)
+        assertEquals("2026-12-07@18:50", cfg.alarmFireKeyIfDue(plusTwo, null))
+
+        // +3 min is outside catch-up window
+        val plusThree = java.time.ZonedDateTime.of(2026, 12, 7, 18, 53, 0, 0, zone)
+        assertNull(cfg.alarmFireKeyIfDue(plusThree, null))
+
+        // Disabled -> null
+        assertNull(cfg.copy(enabled = false).alarmFireKeyIfDue(exact, null))
+    }
 }

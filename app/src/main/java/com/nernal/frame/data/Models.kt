@@ -131,6 +131,22 @@ data class AlarmConfig(
 
     val usesYouTubeVideo: Boolean
         get() = youtubeEnabled && youtubeChannels.isNotEmpty()
+
+    /**
+     * Returns a unique daily fire key if this alarm should trigger at [now], allowing a 0..2 minute
+     * catch-up window so brief Doze stalls or mid-minute edits don't skip the alarm.
+     */
+    fun alarmFireKeyIfDue(now: java.time.ZonedDateTime, lastFiredKey: String?): String? {
+        if (!enabled || daysOfWeek.isEmpty()) return null
+        if (now.dayOfWeek.value !in daysOfWeek) return null
+        val alarmMinutes = hour24 * 60 + minute
+        val nowMinutes = now.hour * 60 + now.minute
+        val diff = nowMinutes - alarmMinutes
+        if (diff !in 0..2) return null
+        val dateStr = "%04d-%02d-%02d".format(java.util.Locale.US, now.year, now.monthValue, now.dayOfMonth)
+        val fireKey = "$dateStr@$hour24:$minute"
+        return if (lastFiredKey == fireKey) null else fireKey
+    }
 }
 
 private val YOUTUBE_CHANNEL_ID_DIRECT_RE = Regex("^UC[A-Za-z0-9_-]{22}$")
