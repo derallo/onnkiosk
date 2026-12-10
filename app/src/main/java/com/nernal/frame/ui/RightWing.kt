@@ -38,7 +38,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -200,6 +203,7 @@ fun LifestyleWing(
     onToggleCameraWake: () -> Unit = {},
     onOpenMemories: () -> Unit = {},
     onPlayYouTubeNow: () -> Unit = {},
+    onOpenApps: () -> Unit = {},
     onEnterFullscreen: () -> Unit,
     onDimScreen: () -> Unit,
     onInspectPhoto: () -> Unit,
@@ -298,6 +302,7 @@ fun LifestyleWing(
                         onOpenAccount = onOpenAccount,
                         onToggleCameraWake = onToggleCameraWake,
                         onPlayYouTubeNow = onPlayYouTubeNow,
+                        onOpenApps = onOpenApps,
                         onDimScreen = onDimScreen,
                         onOpenSettings = onOpenSettings,
                         modifier = Modifier
@@ -338,6 +343,7 @@ private fun PhotoTopUtilityOverlay(
     onOpenAccount: () -> Unit,
     onToggleCameraWake: () -> Unit,
     onPlayYouTubeNow: () -> Unit,
+    onOpenApps: () -> Unit,
     onDimScreen: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -570,6 +576,14 @@ private fun PhotoTopUtilityOverlay(
                 containerColor = overlayCardColor,
                 shadowElevation = 4.dp,
                 onClick = onDimScreen,
+            )
+
+            UtilityIconButton(
+                icon = Icons.Rounded.GridView,
+                contentDescription = "Apps",
+                containerColor = overlayCardColor,
+                shadowElevation = 4.dp,
+                onClick = onOpenApps,
             )
 
             val hasFilter = (state.availableYears.isNotEmpty() && state.selectedPhotoYears.size < state.availableYears.size && state.selectedPhotoYears.isNotEmpty()) || state.photoAlbumFilter != null
@@ -1670,6 +1684,12 @@ fun SettingsDialog(
                 HorizontalDivider(color = NernalColors.BorderSubtle)
 
                 val settingsScrollState = rememberScrollState()
+                var youtubeSectionY by remember { mutableStateOf(0) }
+                LaunchedEffect(state.settingsFocusYouTube, youtubeSectionY) {
+                    if (state.settingsFocusYouTube && youtubeSectionY > 0) {
+                        settingsScrollState.animateScrollTo(youtubeSectionY)
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -2285,23 +2305,30 @@ fun SettingsDialog(
                     HorizontalDivider(color = NernalColors.BorderSubtle)
 
                     // Morning Alarm, Daily Brief & YouTube Video
-                    MorningAlarmSettingsSection(
-                        alarmConfig = state.alarmConfig,
-                        googleSignedIn = state.authState == GoogleAuthState.SIGNED_IN,
-                        youtubeResolving = state.youtubeChannelResolving,
-                        youtubeSubsLoading = state.youtubeSubsLoading,
-                        youtubeSubscriptions = state.youtubeSubscriptions,
-                        youtubeStatusMessage = state.youtubeStatusMessage,
-                        onUpdateAlarmConfig = onUpdateAlarmConfig,
-                        onTestAlarm = onTestAlarm,
-                        onAddYouTubeChannel = onAddYouTubeChannel,
-                        onRemoveYouTubeChannel = onRemoveYouTubeChannel,
-                        onPlayRandomYouTubeNow = onPlayRandomYouTubeNow,
-                        onRefreshYouTubeSubs = onRefreshYouTubeSubs,
-                        onToggleYouTubeSub = onToggleYouTubeSub,
-                        onSelectAllYouTubeSubs = onSelectAllYouTubeSubs,
-                        onClearYouTubeChannels = onClearYouTubeChannels,
-                    )
+                    Box(
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            youtubeSectionY = coords.positionInParent().y.toInt()
+                        },
+                    ) {
+                        MorningAlarmSettingsSection(
+                            alarmConfig = state.alarmConfig,
+                            googleSignedIn = state.authState == GoogleAuthState.SIGNED_IN,
+                            youtubeResolving = state.youtubeChannelResolving,
+                            youtubeSubsLoading = state.youtubeSubsLoading,
+                            youtubeSubscriptions = state.youtubeSubscriptions,
+                            youtubeStatusMessage = state.youtubeStatusMessage,
+                            highlightYouTubeSetup = state.settingsFocusYouTube && state.alarmConfig.youtubeChannels.isEmpty(),
+                            onUpdateAlarmConfig = onUpdateAlarmConfig,
+                            onTestAlarm = onTestAlarm,
+                            onAddYouTubeChannel = onAddYouTubeChannel,
+                            onRemoveYouTubeChannel = onRemoveYouTubeChannel,
+                            onPlayRandomYouTubeNow = onPlayRandomYouTubeNow,
+                            onRefreshYouTubeSubs = onRefreshYouTubeSubs,
+                            onToggleYouTubeSub = onToggleYouTubeSub,
+                            onSelectAllYouTubeSubs = onSelectAllYouTubeSubs,
+                            onClearYouTubeChannels = onClearYouTubeChannels,
+                        )
+                    }
                 }
 
                 if (BuildConfig.IS_NERNAL_FAMILY_BUILD) {
@@ -3375,6 +3402,7 @@ private fun MorningAlarmSettingsSection(
     youtubeSubsLoading: Boolean,
     youtubeSubscriptions: List<YouTubeChannelConfig>,
     youtubeStatusMessage: String?,
+    highlightYouTubeSetup: Boolean = false,
     onUpdateAlarmConfig: (AlarmConfig) -> Unit,
     onTestAlarm: () -> Unit,
     onAddYouTubeChannel: (String) -> Unit,
@@ -3528,7 +3556,10 @@ private fun MorningAlarmSettingsSection(
         Surface(
             color = NernalColors.CardInner,
             shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, NernalColors.Border),
+            border = BorderStroke(
+                width = if (highlightYouTubeSetup) 2.dp else 1.dp,
+                color = if (highlightYouTubeSetup) NernalColors.Gold else NernalColors.Border,
+            ),
         ) {
             Column(
                 modifier = Modifier
@@ -3536,6 +3567,21 @@ private fun MorningAlarmSettingsSection(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (highlightYouTubeSetup) {
+                    Surface(
+                        color = NernalColors.Gold.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, NernalColors.Gold.copy(alpha = 0.7f)),
+                    ) {
+                        Text(
+                            text = "No YouTube channels selected yet. Import your Google subscriptions or add a @handle below so the TV button can play videos.",
+                            color = NernalColors.Gold,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

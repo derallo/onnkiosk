@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CalendarToday
@@ -3629,6 +3630,7 @@ private fun TopUtilityActionButtons(
     onToggleCameraWake: () -> Unit,
     onOpenMemories: () -> Unit,
     onPlayYouTubeNow: () -> Unit,
+    onOpenApps: () -> Unit = {},
     onDimScreen: () -> Unit,
     onOpenWifiSettings: () -> Unit,
 ) {
@@ -3809,6 +3811,19 @@ private fun TopUtilityActionButtons(
         }
     }
 
+    // Apps launcher drawer
+    Surface(
+        onClick = onOpenApps,
+        color = NernalColors.Card,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, NernalColors.Border),
+        modifier = iconButtonModifier,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.GridView, "Apps", tint = NernalColors.Gold, modifier = Modifier.size(22.dp))
+        }
+    }
+
     // Settings: All the way to the right
     Surface(
         onClick = onOpenSettings,
@@ -3837,6 +3852,7 @@ fun FullWidthTopHeaderCard(
     onToggleCameraWake: () -> Unit = {},
     onOpenMemories: () -> Unit = {},
     onPlayYouTubeNow: () -> Unit = {},
+    onOpenApps: () -> Unit = {},
     onDimScreen: () -> Unit,
     onOpenWifiSettings: () -> Unit,
     isPortrait: Boolean = false,
@@ -3893,6 +3909,7 @@ fun FullWidthTopHeaderCard(
                         onToggleCameraWake = onToggleCameraWake,
                         onOpenMemories = onOpenMemories,
                         onPlayYouTubeNow = onPlayYouTubeNow,
+                        onOpenApps = onOpenApps,
                         onDimScreen = onDimScreen,
                         onOpenWifiSettings = onOpenWifiSettings,
                     )
@@ -4016,6 +4033,7 @@ fun CalendarPrimaryWing(
     onToggleCameraWake: () -> Unit = {},
     onOpenMemories: () -> Unit = {},
     onPlayYouTubeNow: () -> Unit = {},
+    onOpenApps: () -> Unit = {},
     onDimScreen: () -> Unit,
     onOpenWifiSettings: () -> Unit,
     onToggleCalendarPrimary: ((Boolean) -> Unit)? = null,
@@ -4059,6 +4077,7 @@ fun CalendarPrimaryWing(
             onToggleCameraWake = onToggleCameraWake,
             onOpenMemories = onOpenMemories,
             onPlayYouTubeNow = onPlayYouTubeNow,
+            onOpenApps = onOpenApps,
             onDimScreen = onDimScreen,
             onOpenWifiSettings = onOpenWifiSettings,
             isPortrait = isPortrait,

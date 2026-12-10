@@ -109,6 +109,8 @@ data class NernalUiState(
     val dimBrightness: Float = FramePrefs.DEFAULT_DIM_BRIGHTNESS,
     val globalBrightness: Float = FramePrefs.DEFAULT_GLOBAL_BRIGHTNESS,
     val showSettingsDialog: Boolean = false,
+    val settingsFocusYouTube: Boolean = false,
+    val showAppsDialog: Boolean = false,
     val fullscreenMode: Boolean = false,
     val isDimmed: Boolean = false,
     val isManualNightMode: Boolean = false,
@@ -1059,7 +1061,8 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update {
                 it.copy(
                     showSettingsDialog = if (openSettingsIfEmpty) true else it.showSettingsDialog,
-                    youtubeStatusMessage = "Add at least one YouTube channel first.",
+                    settingsFocusYouTube = if (openSettingsIfEmpty) true else it.settingsFocusYouTube,
+                    youtubeStatusMessage = "Pick at least one YouTube channel below (import from Google or add a @handle) to use the TV button.",
                 )
             }
             if (fallbackToChimeOnFailure) ringStandardAlarm(isTest = isTestFallback)
@@ -2403,7 +2406,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
             while (isActive) {
                 val state = _uiState.value
                 val paused = !state.autoAdvance || state.isDimmed || state.showRadarModal ||
-                    state.showAccountDialog || state.showSettingsDialog || state.showPiSyncDialog ||
+                    state.showAccountDialog || state.showSettingsDialog || state.showAppsDialog || state.showPiSyncDialog ||
                     state.showMemoryDialog || state.showInAppAuthWebView || state.selectedWeatherDayIso != null ||
                     state.activeYouTubeVideo != null || state.youtubeLoading ||
                     state.activePhotos.size <= 1
@@ -2418,7 +2421,7 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
 
                 val latest = _uiState.value
                 val stillActive = latest.autoAdvance && !latest.isDimmed && !latest.showRadarModal &&
-                    !latest.showAccountDialog && !latest.showSettingsDialog && !latest.showPiSyncDialog &&
+                    !latest.showAccountDialog && !latest.showSettingsDialog && !latest.showAppsDialog && !latest.showPiSyncDialog &&
                     !latest.showMemoryDialog && !latest.showInAppAuthWebView && latest.selectedWeatherDayIso == null &&
                     latest.activeYouTubeVideo == null && !latest.youtubeLoading &&
                     latest.activePhotos.size > 1
@@ -2569,10 +2572,16 @@ class NernalViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 showSettingsDialog = show,
+                settingsFocusYouTube = false,
                 geminiKeyLanUrl = if (show) it.geminiKeyLanUrl else null,
                 geminiKeyScanNotice = if (show) it.geminiKeyScanNotice else null,
             )
         }
+    }
+
+    fun setShowAppsDialog(show: Boolean) {
+        touchUserActivity()
+        _uiState.update { it.copy(showAppsDialog = show) }
     }
 
     fun setShowAccountDialog(show: Boolean) {

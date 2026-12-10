@@ -217,7 +217,7 @@ fun YouTubeAlarmOverlay(
                         modifier = Modifier.size(44.dp),
                     )
                     Text(
-                        text = "Picking a morning video…",
+                        text = "Picking a video…",
                         color = NernalColors.Ink,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,

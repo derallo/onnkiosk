@@ -2381,3 +2381,61 @@ private var _tv: ImageVector? = null
 
 
 
+
+val Icons.Rounded.GridView: ImageVector
+    get() {
+        if (_gridView != null) {
+            return _gridView!!
+        }
+        _gridView = materialIcon(name = "Rounded.GridView") {
+            materialPath {
+                // Top-left tile
+                moveTo(5.0f, 3.0f)
+                horizontalLineTo(9.0f)
+                curveTo(10.1f, 3.0f, 11.0f, 3.9f, 11.0f, 5.0f)
+                verticalLineTo(9.0f)
+                curveTo(11.0f, 10.1f, 10.1f, 11.0f, 9.0f, 11.0f)
+                horizontalLineTo(5.0f)
+                curveTo(3.9f, 11.0f, 3.0f, 10.1f, 3.0f, 9.0f)
+                verticalLineTo(5.0f)
+                curveTo(3.0f, 3.9f, 3.9f, 3.0f, 5.0f, 3.0f)
+                close()
+                // Top-right tile
+                moveTo(15.0f, 3.0f)
+                horizontalLineTo(19.0f)
+                curveTo(20.1f, 3.0f, 21.0f, 3.9f, 21.0f, 5.0f)
+                verticalLineTo(9.0f)
+                curveTo(21.0f, 10.1f, 20.1f, 11.0f, 19.0f, 11.0f)
+                horizontalLineTo(15.0f)
+                curveTo(13.9f, 11.0f, 13.0f, 10.1f, 13.0f, 9.0f)
+                verticalLineTo(5.0f)
+                curveTo(13.0f, 3.9f, 13.9f, 3.0f, 15.0f, 3.0f)
+                close()
+                // Bottom-left tile
+                moveTo(5.0f, 13.0f)
+                horizontalLineTo(9.0f)
+                curveTo(10.1f, 13.0f, 11.0f, 13.9f, 11.0f, 15.0f)
+                verticalLineTo(19.0f)
+                curveTo(11.0f, 20.1f, 10.1f, 21.0f, 9.0f, 21.0f)
+                horizontalLineTo(5.0f)
+                curveTo(3.9f, 21.0f, 3.0f, 20.1f, 3.0f, 19.0f)
+                verticalLineTo(15.0f)
+                curveTo(3.0f, 13.9f, 3.9f, 13.0f, 5.0f, 13.0f)
+                close()
+                // Bottom-right tile
+                moveTo(15.0f, 13.0f)
+                horizontalLineTo(19.0f)
+                curveTo(20.1f, 13.0f, 21.0f, 13.9f, 21.0f, 15.0f)
+                verticalLineTo(19.0f)
+                curveTo(21.0f, 20.1f, 20.1f, 21.0f, 19.0f, 21.0f)
+                horizontalLineTo(15.0f)
+                curveTo(13.9f, 21.0f, 13.0f, 20.1f, 13.0f, 19.0f)
+                verticalLineTo(15.0f)
+                curveTo(13.0f, 13.9f, 13.9f, 13.0f, 15.0f, 13.0f)
+                close()
+            }
+        }
+        return _gridView!!
+    }
+
+private var _gridView: ImageVector? = null

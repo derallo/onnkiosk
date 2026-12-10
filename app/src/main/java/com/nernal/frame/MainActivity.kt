@@ -75,6 +75,7 @@ import com.nernal.frame.data.buildWeatherAssessment
 import com.nernal.frame.data.parseTimeLabelToMinutes
 import com.nernal.frame.data.selectNextUpcomingEvent
 import com.nernal.frame.hardware.ReturnToAppOverlay
+import com.nernal.frame.ui.AppLauncherDialog
 import com.nernal.frame.ui.CalendarPrimaryWing
 import com.nernal.frame.ui.DimOverlay
 import com.nernal.frame.ui.DopplerRadarModal
@@ -340,6 +341,7 @@ private fun NernalFrameRoot(
                 onToggleCameraWake = { viewModel.setCameraMotionWakeEnabled(!state.cameraMotionWakeEnabled) },
                 onOpenMemories = { viewModel.setShowMemoryDialog(true) },
                 onPlayYouTubeNow = { viewModel.playRandomMorningVideo(openSettingsIfEmpty = true) },
+                onOpenApps = { viewModel.setShowAppsDialog(true) },
                 onDimScreen = { viewModel.setNightMode(true) },
                 onOpenWifiSettings = { openDeviceWifiSettings(context) },
                 onToggleCalendarPrimary = viewModel::setCalendarPrimaryMode,
@@ -366,6 +368,7 @@ private fun NernalFrameRoot(
                     onToggleCameraWake = { viewModel.setCameraMotionWakeEnabled(!state.cameraMotionWakeEnabled) },
                     onOpenMemories = { viewModel.setShowMemoryDialog(true) },
                     onPlayYouTubeNow = { viewModel.playRandomMorningVideo(openSettingsIfEmpty = true) },
+                onOpenApps = { viewModel.setShowAppsDialog(true) },
                     onDimScreen = { viewModel.setNightMode(true) },
                     onOpenWifiSettings = { openDeviceWifiSettings(context) },
                     isPortrait = true,
@@ -420,6 +423,7 @@ private fun NernalFrameRoot(
                     onToggleCameraWake = { viewModel.setCameraMotionWakeEnabled(!state.cameraMotionWakeEnabled) },
                     onOpenMemories = { viewModel.setShowMemoryDialog(true) },
                     onPlayYouTubeNow = { viewModel.playRandomMorningVideo(openSettingsIfEmpty = true) },
+                onOpenApps = { viewModel.setShowAppsDialog(true) },
                     onEnterFullscreen = { viewModel.setFullscreen(true) },
                     onDimScreen = { viewModel.setNightMode(true) },
                     onInspectPhoto = { viewModel.setFullscreen(true) },
@@ -482,6 +486,7 @@ private fun NernalFrameRoot(
                     onToggleCameraWake = { viewModel.setCameraMotionWakeEnabled(!state.cameraMotionWakeEnabled) },
                     onOpenMemories = { viewModel.setShowMemoryDialog(true) },
                     onPlayYouTubeNow = { viewModel.playRandomMorningVideo(openSettingsIfEmpty = true) },
+                onOpenApps = { viewModel.setShowAppsDialog(true) },
                     onEnterFullscreen = { viewModel.setFullscreen(true) },
                     onDimScreen = { viewModel.setNightMode(true) },
                     onInspectPhoto = { viewModel.setFullscreen(true) },
@@ -523,6 +528,12 @@ private fun NernalFrameRoot(
                 loadTile = viewModel::loadRadarTile,
                 onRefresh = viewModel::refreshRadar,
                 onDismiss = viewModel::closeRadarModal,
+            )
+        }
+
+        if (state.showAppsDialog) {
+            AppLauncherDialog(
+                onDismiss = { viewModel.setShowAppsDialog(false) },
             )
         }
 
